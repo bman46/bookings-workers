@@ -190,11 +190,20 @@ SOURCE_MAP={"summerpromo":"Summer Promo","flyer":"Neighborhood Flyer","maps":"Ap
 
 Set it in `.dev.vars` for local development, or as an environment variable in the Cloudflare dashboard / build variables for deployment (it is not a secret).
 
+### Where the source is visible
+
+`customerNotes` is **not shown in the Microsoft Bookings web app**. What Bookings displays on an appointment is `serviceNotes` (the staff notes, e.g. `Customer note: testing`). Per Microsoft's docs, `customerNotes` is returned only when an appointment is read by its ID through Graph, which is exactly how Shop Billing reads the marker. So after a booking you can see the source in:
+
+- **Shop Billing**: the suggestion card on the case page.
+- **Graph** (e.g. Graph Explorer): `GET /solutions/bookingBusinesses/{bookingsId}/appointments/{appointmentId}` and look at `customerNotes`.
+- **The browser's network tab**: the widget's POST body contains the raw hint as `source` (e.g. `"gmb"`). That is the hint before mapping; the worker turns it into the canonical name (`Google Business`) and writes `[source: Google Business]` into `customerNotes`.
+- **Worker logs** (Cloudflare dashboard, or `wrangler dev`): each booking logs the resolved source name and the exact `customerNotes` sent to Graph.
+
 ### Testing it
 
 1. Open the page with `?source=apple-maps` and make a booking.
-2. Open the appointment in Microsoft Bookings: the notes should end with `[source: Apple Maps]`.
-3. Optionally book once with a ~1000 character note to confirm Bookings keeps the whole note and the marker.
+2. Check the appointment through one of the places above (Graph by ID, or the worker log) for `[source: Apple Maps]` at the end of `customerNotes`.
+3. Optionally book once with a ~1000 character note to confirm Graph keeps the whole note and the marker.
 
 ## Theming
 
