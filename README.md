@@ -18,6 +18,7 @@ This project provides a custom frontend and backend integration for Microsoft 36
 TENANT_ID=[Directory (tenant) ID]
 CLIENT_ID=[Application (client) ID]
 CLIENT_SECRET=[Client secret value]
+SOURCE_MAP={"myalias":"My Source Name"}   # optional, see Marketing sources
 ```
 3. Update [index.html](dist/index.html) with information about your booking page.
 4. Run `wrangler dev` to start a local instance of the API.
@@ -34,6 +35,7 @@ TENANT_ID=[Directory (tenant) ID]
 CLIENT_ID=[Application (client) ID]
 CLIENT_SECRET=[Client secret value]
 ALLOWED_ORIGINS=[Domain/subdomain that can use this widget],[another (optional) domain/subdomain that can use this widget]
+SOURCE_MAP=[Optional: JSON of extra marketing source names, see Marketing sources]
 ```
 
 > [!TIP]
@@ -46,33 +48,153 @@ ALLOWED_ORIGINS=[Domain/subdomain that can use this widget],[another (optional) 
   <script type="module" src="(your worker domain)/index.js"></script>
 </head>
 <body>
-  <booking-card api-url="(your worker domain)" bookings-id="MyBookingsPage@Contoso.com" service-displayName="My Service" icon="🔧"></booking-card>
+  <booking-card api-url="(your worker domain)" bookings-id="MyBookingsPage@Contoso.com" service-displayName="My Service" icon="🔧" source="(optional, see Marketing sources)"></booking-card>
 </body>
 ```
 
+For correct display on phones, the page also needs `<meta name="viewport" content="width=device-width, initial-scale=1">`.
+
 ## Marketing sources
 
-The widget can record where a customer came from (Google Business, Facebook, ...) so it can be used downstream (e.g. by [Shop Billing](https://github.com/bman46/Shop-Billing)). The source is picked up from, in order:
+The widget can record where a customer came from (Google Business, Apple Maps, Facebook, ...) and pass it downstream, e.g. to [Shop Billing](https://github.com/bman46/Shop-Billing), which turns it into a suggested marketing source on the case.
 
-1. the `source` attribute: `<booking-card ... source="Facebook">`
-2. `?source=` or `?utm_source=` in the URL of the page hosting the widget (remembered for the browser session)
+### How the source is picked up
 
-The widget only sends this as a raw hint. The worker maps it to a canonical name (`Google Business`, `Google`, `Google Ads`, `Facebook`, `Instagram`, `Yelp`, `Nextdoor`, `Referral`, `Bing`; see `src/worker/utils/marketingSource.ts`) and **ignores anything it doesn't recognise**, so reports group consistently and a URL can't inject arbitrary text. Add your own with the optional `SOURCE_MAP` variable, a JSON object of alias to display name (letters, digits, spaces and `& . , ' / + _ -`, up to 60 characters):
+In priority order, the first one found wins:
+
+1. The `source` attribute: `<booking-card ... source="Apple Maps">`. Use this for iframes, or when the page URL can't carry a parameter.
+2. `?source=` in the URL of the page that hosts the widget.
+3. `?utm_source=` in that URL (standard campaign links).
+
+A value found in the URL is remembered for the browser session (`sessionStorage`), so it still applies if the visitor browses other pages before booking. The widget reads the host page's URL: if your site redirects and drops query strings, or the widget is inside an iframe, use the `source` attribute instead.
+
+Example campaign links:
 
 ```
-SOURCE_MAP={"summerpromo":"Summer Promo","flyer":"Flyer"}
+https://yoursite.com/book?source=apple-maps
+https://yoursite.com/book?source=facebook
+https://yoursite.com/book?utm_source=google&utm_medium=cpc
 ```
 
-The name is written as the last line of the appointment's `customerNotes`, which is the contract Shop Billing reads:
+### How it is recorded
+
+The widget only sends a raw hint. The **worker** maps it to one canonical name and writes it as the last line of the appointment's `customerNotes`, which is the contract Shop Billing reads:
 
 ```
 Please call before 9am.
-[source: Facebook]
+[source: Apple Maps]
 ```
 
-`serviceNotes` is not used for this, as it can be emailed to the customer. Any `[source: ...]` a customer types in their own notes is removed so it can't spoof the marker.
+- **Matching** ignores case, spaces and punctuation: `Apple Maps`, `apple-maps`, `APPLE_MAPS` and `applemaps` are the same.
+- **Unknown values are dropped.** The booking still succeeds, just without a marker (Shop Billing then uses its default source name). This keeps reports grouped by a fixed list of names instead of whatever ends up in a URL. Add your own names with `SOURCE_MAP` (below).
+- **Name format** (Shop Billing's rule): 1 to 60 characters of letters, digits, spaces and `& . , ' / + _ -`. Reports group by the exact text, so keep spelling stable.
+- **`serviceNotes` never carries the marker.** Shop Billing documents that field as one that can be emailed to the customer.
+- **Spoofing:** any `[source: ...]` a customer types into their own notes is removed from both note fields, because Shop Billing uses the first marker it finds.
+- Appointments made before this feature have no marker and keep working.
 
-**Length limits:** `customerNotes` is capped at 1000 characters (`CUSTOMER_NOTES_LIMIT`, our own conservative budget rather than a verified Microsoft Graph limit). The marker can take up to 70 characters, so the customer's notes are limited to 929 (the widget shows a counter and the worker truncates as a safeguard). The marker is never truncated.
+### Character limits
+
+- `customerNotes` is capped at **1000 characters** (`CUSTOMER_NOTES_LIMIT` in `src/worker/utils/marketingSource.ts`). This is our own conservative budget: Microsoft's Graph documentation for `bookingAppointment` states no maximum, so it is unverified. If you find a lower real limit, change that constant (and `NOTES_MAX_LENGTH` in `src/widget/components/booking-form.ts`, which must stay in step).
+- The marker is at most 70 characters (`[source: ` + 60 + `]`), so the customer's own notes are limited to **929**. The form enforces it with a counter, and the worker truncates as a safeguard.
+- If space is short, the customer's text is shortened, never the marker.
+- Graph returns `customerNotes` only when an appointment is read by its ID, and accepts it only when creating an appointment with a new customer, which is what this widget does.
+
+### Built-in sources
+
+Anything in the right column maps to the name on the left (the name itself always matches too). The code is the source of truth: `SOURCE_ALIASES` in `src/worker/utils/marketingSource.ts`.
+
+| Recorded as | Also accepts |
+| --- | --- |
+| Google Business | `gbp`, `gmb`, `googlebusinessprofile`, `googlemybusiness`, `googlemaps`, `googlemap`, `googlelocal`, `googleprofile`, `googlelisting`, `googlesearchmaps` |
+| Apple Maps | `applemap`, `applebusinessconnect`, `applebusiness`, `applelocal`, `applemapsconnect` |
+| Bing Places | `bingmaps`, `bingplaces`, `bingmap`, `bingbusiness`, `microsoftmaps` |
+| Waze | `wazeads`, `wazemaps` |
+| Yelp | `yelpcom`, `yelpads`, `yelpreviews` |
+| Nextdoor | `nextdoorcom`, `nextdoorads` |
+| Yellow Pages | `yp`, `ypcom`, `yellowpagescom`, `yellowbook` |
+| Better Business Bureau | `bbb`, `bbborg` |
+| Angi | `angieslist`, `angieslistcom`, `angicom`, `homeadvisor` |
+| Thumbtack | `thumbtackcom` |
+| Mapquest | `mapquestcom` |
+| Foursquare | `foursquarecom` |
+| Manta | `mantacom` |
+| Superpages | `superpagescom` |
+| Citysearch | `citysearchcom` |
+| Alignable | `alignablecom` |
+| RepairPal | `repairpalcom` |
+| Carfax | `carfaxcom` |
+| Cars.com | `carscom` |
+| CarGurus | `cargurusco`, `cargurus`, `cargurusreviews` |
+| AutoTrader | `autotradercom`, `autotrader` |
+| Edmunds | `edmundscom` |
+| KBB | `kelleybluebook`, `kbbcom` |
+| AAA | `aaacom`, `triplea` |
+| Google | `googlecom`, `googlesearch`, `googleorganic`, `organicgoogle`, `google_organic` |
+| Google Ads | `adwords`, `googleadwords`, `googlepaid`, `googlecpc`, `googledisplay`, `googlelsa`, `localservicesads`, `googlelocalservices` |
+| Bing | `bingcom`, `bingsearch`, `bingads`, `microsoftads`, `microsoftadvertising`, `msn` |
+| Yahoo | `yahoocom`, `yahoosearch`, `yahooads` |
+| DuckDuckGo | `ddg`, `duckduckgocom` |
+| Brave | `bravesearch` |
+| Ecosia | `ecosiaorg` |
+| ChatGPT | `openai`, `chatgptcom`, `chatopenaicom` |
+| Perplexity | `perplexityai` |
+| Gemini | `googlegemini`, `bard` |
+| Copilot | `microsoftcopilot`, `bingchat`, `bingcopilot` |
+| Facebook | `fb`, `meta`, `facebookcom`, `mfacebookcom`, `lfacebookcom`, `facebookads`, `metaads`, `fbads`, `facebookpage`, `facebookmarketplace`, `fbmarketplace`, `fbme` |
+| Instagram | `ig`, `insta`, `instagramcom`, `instagramads`, `igads`, `instagramstory`, `instagrambio`, `linkinbio` |
+| TikTok | `tiktokcom`, `tiktokads` |
+| YouTube | `youtubecom`, `youtu`, `youtubeads` |
+| X | `twitter`, `twittercom`, `xcom` |
+| LinkedIn | `linkedincom`, `linkedinads`, `lnkd` |
+| Pinterest | `pinterestcom`, `pinterestads` |
+| Reddit | `redditcom`, `redditads` |
+| Snapchat | `snapchatads`, `snapchatcom` |
+| WhatsApp | `whatsappcom`, `wame` |
+| Threads | `threadsnet` |
+| Messenger | `facebookmessenger`, `fbmessenger`, `mme` |
+| Telegram | `telegramorg`, `tme` |
+| Discord | `discordcom` |
+| Tumblr | `tumblrcom` |
+| Quora | `quoracom` |
+| Email | `emailcampaign`, `emailmarketing`, `emailblast`, `newsletter`, `mailchimp`, `constantcontact`, `klaviyo` |
+| Text Message | `sms`, `text`, `textmessage`, `textblast`, `mms` |
+| QR Code | `qr`, `qrcode`, `qrcodes` |
+| Flyer | `flyers`, `leaflet`, `handbill`, `doorhanger` |
+| Direct Mail | `postcard`, `postcards`, `mailer`, `directmailer`, `eddm`, `valpak`, `mailers` |
+| Business Card | `businesscards`, `bizcard` |
+| Billboard | `billboards`, `signage` |
+| Vehicle Wrap | `wrap`, `vehiclewrap`, `truckwrap` |
+| Radio | `radioad`, `radioads`, `fmradio`, `amradio` |
+| TV | `television`, `tvad`, `tvads` |
+| Newspaper | `newspaperad`, `printad`, `magazine` |
+| Sponsorship | `sponsor`, `sponsored`, `communityevent` |
+| Walk-in | `walkin`, `walkby`, `driveby`, `walkup` |
+| Phone Call | `call`, `phone`, `calltracking`, `calltrack` |
+| Referral | `referred`, `friend`, `friends`, `family`, `wordofmouth`, `wom`, `customerreferral`, `referralprogram`, `ref` |
+| Insurance Referral | `insurance`, `insurer`, `insurancecompany`, `insuranceagent`, `adjuster`, `drp`, `directrepair`, `directrepairprogram` |
+| Dealership Referral | `dealer`, `dealership`, `dealerreferral`, `cardealer` |
+| Towing Referral | `tow`, `towing`, `towcompany`, `towreferral` |
+| Website | `website`, `ourwebsite`, `homepage` |
+| Blog | `blogpost`, `article` |
+| Review Site | `reviews`, `reviewsite` |
+
+Deliberately not mapped because they are ambiguous: `maps`, `apple`, `social`, `web`, `mail`, `card`, `direct`, `organic`. "Repeat customer" is left out too: Shop Billing assigns that source itself, with its own spelling.
+
+### Adding or changing sources: `SOURCE_MAP`
+
+Set the optional `SOURCE_MAP` variable to a JSON object of alias to display name. Entries here win over the built-ins, so you can also re-point an existing alias. Names must follow the format rule above, otherwise that entry is ignored.
+
+```
+SOURCE_MAP={"summerpromo":"Summer Promo","flyer":"Neighborhood Flyer","maps":"Apple Maps"}
+```
+
+Set it in `.dev.vars` for local development, or as an environment variable in the Cloudflare dashboard / build variables for deployment (it is not a secret).
+
+### Testing it
+
+1. Open the page with `?source=apple-maps` and make a booking.
+2. Open the appointment in Microsoft Bookings: the notes should end with `[source: Apple Maps]`.
+3. Optionally book once with a ~1000 character note to confirm Bookings keeps the whole note and the marker.
 
 ## Theming
 

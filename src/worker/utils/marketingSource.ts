@@ -27,29 +27,106 @@ export const USER_NOTES_LIMIT = CUSTOMER_NOTES_LIMIT - MAX_MARKER_LENGTH - 1;
 const NAME_PATTERN = /^[A-Za-z0-9 &.,'/+_-]{1,60}$/;
 const MARKER_PATTERN = /\[\s*source\s*:[^\]]*\]/gi;
 
-/** Normalised alias -> canonical display name. Keys are lowercase letters and digits only. */
-const DEFAULT_SOURCES: Record<string, string> = {
-    googlebusiness: "Google Business",
-    googlebusinessprofile: "Google Business",
-    googlemaps: "Google Business",
-    googlemybusiness: "Google Business",
-    gbp: "Google Business",
-    gmb: "Google Business",
-    google: "Google",
-    googleads: "Google Ads",
-    adwords: "Google Ads",
-    facebook: "Facebook",
-    fb: "Facebook",
-    meta: "Facebook",
-    instagram: "Instagram",
-    ig: "Instagram",
-    yelp: "Yelp",
-    nextdoor: "Nextdoor",
-    referral: "Referral",
-    referred: "Referral",
-    friend: "Referral",
-    bing: "Bing",
+/**
+ * Built-in sources: canonical display name -> aliases. Aliases are matched case-insensitively and ignoring
+ * spaces and punctuation, so "google-business", "Google Business" and "GOOGLE_BUSINESS" are the same. The
+ * canonical name itself always matches too. Every canonical name must satisfy the Shop Billing contract
+ * (1-60 characters of letters, digits, spaces and `& . , ' / + _ -`), and it is what reports group by, so
+ * keep spelling stable. Deliberately NOT mapped, because they are ambiguous: "maps", "apple", "social", "web", "mail", "card", "direct", "organic". "Repeat customer" is also left out: Shop Billing assigns that source itself, with its own spelling.
+ *
+ * Deployments can add or override entries with the SOURCE_MAP variable (see customSources).
+ */
+export const SOURCE_ALIASES: Record<string, string[]> = {
+    // Maps and local listings
+    "Google Business": ["gbp", "gmb", "googlebusinessprofile", "googlemybusiness", "googlemaps", "googlemap", "googlelocal", "googleprofile", "googlelisting", "googlesearchmaps"],
+    "Apple Maps": ["applemap", "applebusinessconnect", "applebusiness", "applelocal", "applemapsconnect"],
+    "Bing Places": ["bingmaps", "bingplaces", "bingmap", "bingbusiness", "microsoftmaps"],
+    "Waze": ["wazeads", "wazemaps"],
+    "Yelp": ["yelpcom", "yelpads", "yelpreviews"],
+    "Nextdoor": ["nextdoorcom", "nextdoorads"],
+    "Yellow Pages": ["yp", "ypcom", "yellowpagescom", "yellowbook"],
+    "Better Business Bureau": ["bbb", "bbborg"],
+    "Angi": ["angieslist", "angieslistcom", "angicom", "homeadvisor"],
+    "Thumbtack": ["thumbtackcom"],
+    "Mapquest": ["mapquestcom"],
+    "Foursquare": ["foursquarecom"],
+    "Manta": ["mantacom"],
+    "Superpages": ["superpagescom"],
+    "Citysearch": ["citysearchcom"],
+    "Alignable": ["alignablecom"],
+    // Auto-industry directories
+    "RepairPal": ["repairpalcom"],
+    "Carfax": ["carfaxcom"],
+    "Cars.com": ["carscom"],
+    "CarGurus": ["cargurusco", "cargurus", "cargurusreviews"],
+    "AutoTrader": ["autotradercom", "autotrader"],
+    "Edmunds": ["edmundscom"],
+    "KBB": ["kelleybluebook", "kbbcom"],
+    "AAA": ["aaacom", "triplea"],
+    // Search
+    "Google": ["googlecom", "googlesearch", "googleorganic", "organicgoogle", "google_organic"],
+    "Google Ads": ["adwords", "googleadwords", "googlepaid", "googlecpc", "googledisplay", "googlelsa", "localservicesads", "googlelocalservices"],
+    "Bing": ["bingcom", "bingsearch", "bingads", "microsoftads", "microsoftadvertising", "msn"],
+    "Yahoo": ["yahoocom", "yahoosearch", "yahooads"],
+    "DuckDuckGo": ["ddg", "duckduckgocom"],
+    "Brave": ["bravesearch"],
+    "Ecosia": ["ecosiaorg"],
+    "ChatGPT": ["openai", "chatgptcom", "chatopenaicom"],
+    "Perplexity": ["perplexityai"],
+    "Gemini": ["googlegemini", "bard"],
+    "Copilot": ["microsoftcopilot", "bingchat", "bingcopilot"],
+    // Social
+    "Facebook": ["fb", "meta", "facebookcom", "mfacebookcom", "lfacebookcom", "facebookads", "metaads", "fbads", "facebookpage", "facebookmarketplace", "fbmarketplace", "fbme"],
+    "Instagram": ["ig", "insta", "instagramcom", "instagramads", "igads", "instagramstory", "instagrambio", "linkinbio"],
+    "TikTok": ["tiktokcom", "tiktokads"],
+    "YouTube": ["youtubecom", "youtu", "youtubeads"],
+    "X": ["twitter", "twittercom", "xcom"],
+    "LinkedIn": ["linkedincom", "linkedinads", "lnkd"],
+    "Pinterest": ["pinterestcom", "pinterestads"],
+    "Reddit": ["redditcom", "redditads"],
+    "Snapchat": ["snapchatads", "snapchatcom"],
+    "WhatsApp": ["whatsappcom", "wame"],
+    "Threads": ["threadsnet"],
+    "Messenger": ["facebookmessenger", "fbmessenger", "mme"],
+    "Telegram": ["telegramorg", "tme"],
+    "Discord": ["discordcom"],
+    "Tumblr": ["tumblrcom"],
+    "Quora": ["quoracom"],
+    // Direct and offline
+    "Email": ["emailcampaign", "emailmarketing", "emailblast", "newsletter", "mailchimp", "constantcontact", "klaviyo"],
+    "Text Message": ["sms", "text", "textmessage", "textblast", "mms"],
+    "QR Code": ["qr", "qrcode", "qrcodes"],
+    "Flyer": ["flyers", "leaflet", "handbill", "doorhanger"],
+    "Direct Mail": ["postcard", "postcards", "mailer", "directmailer", "eddm", "valpak", "mailers"],
+    "Business Card": ["businesscards", "bizcard"],
+    "Billboard": ["billboards", "signage"],
+    "Vehicle Wrap": ["wrap", "vehiclewrap", "truckwrap"],
+    "Radio": ["radioad", "radioads", "fmradio", "amradio"],
+    "TV": ["television", "tvad", "tvads"],
+    "Newspaper": ["newspaperad", "printad", "magazine"],
+    "Sponsorship": ["sponsor", "sponsored", "communityevent"],
+    "Walk-in": ["walkin", "walkby", "driveby", "walkup"],
+    "Phone Call": ["call", "phone", "calltracking", "calltrack"],
+    // Referrals and partners
+    "Referral": ["referred", "friend", "friends", "family", "wordofmouth", "wom", "customerreferral", "referralprogram", "ref"],
+    "Insurance Referral": ["insurance", "insurer", "insurancecompany", "insuranceagent", "adjuster", "drp", "directrepair", "directrepairprogram"],
+    "Dealership Referral": ["dealer", "dealership", "dealerreferral", "cardealer"],
+    "Towing Referral": ["tow", "towing", "towcompany", "towreferral"],
+        // The shop's own properties
+    "Website": ["website", "ourwebsite", "homepage"],
+    "Blog": ["blogpost", "article"],
+    "Review Site": ["reviews", "reviewsite"],
 };
+
+/** Normalised alias -> canonical display name. Built from SOURCE_ALIASES (plus each canonical name itself). */
+const DEFAULT_SOURCES: Record<string, string> = (() => {
+    const map: Record<string, string> = {};
+    for (const [name, aliases] of Object.entries(SOURCE_ALIASES)) {
+        map[normalise(name)] = name;
+        for (const alias of aliases) map[normalise(alias)] = name;
+    }
+    return map;
+})();
 
 function normalise(raw: string): string {
     return raw.toLowerCase().replace(/[^a-z0-9]/g, "");
