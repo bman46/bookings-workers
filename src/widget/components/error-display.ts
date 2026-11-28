@@ -13,60 +13,45 @@ export class ErrorDisplay extends LitElement {
   @property({ type: String }) resetButtonText = 'Reset & Retry';
 
   static styles = css`
+    :host { display: block; }
     .error-container {
-      padding: 24px;
+      padding: 24px 20px;
       text-align: center;
-      background: #fff5f5;
-      border: 1px solid #fed7d7;
-      border-radius: 8px;
-      margin: 16px 0;
+      background: var(--booking-danger-bg, #fef3f2);
+      border: 1px solid var(--booking-danger-border, #fecdca);
+      border-radius: 12px;
     }
-    
+    .error-icon { width: 36px; height: 36px; margin: 0 auto 8px; color: var(--booking-danger, #b42318); }
     .error-title {
-      color: #c53030;
-      font-weight: 600;
+      color: var(--booking-danger, #b42318);
+      font-weight: 700;
       font-size: 1.1rem;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
-    
     .error-message {
-      color: #742a2a;
+      color: #55160c;
       margin-bottom: 16px;
-      line-height: 1.4;
+      line-height: 1.45;
+      font-size: 0.95rem;
+      overflow-wrap: anywhere;
     }
-    
-    .error-actions {
-      display: flex;
-      gap: 12px;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-    
+    .error-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
     .retry-button {
-      padding: 10px 20px;
+      min-height: 44px;
+      padding: 10px 22px;
       border: none;
-      border-radius: 6px;
+      border-radius: 10px;
       cursor: pointer;
-      font-weight: 500;
-      transition: all 0.2s;
-      background: #3182ce;
-      color: white;
+      font: inherit;
+      font-weight: 600;
+      background: var(--booking-primary, #1769ff);
+      color: var(--booking-on-primary, #fff);
+      transition: background 0.2s;
     }
-    
-    .retry-button:hover:not(:disabled) {
-      background: #2c5aa0;
-    }
-    
-    .retry-button:disabled {
-      background: #a0aec0;
-      cursor: not-allowed;
-    }
-    
-    .retry-info {
-      font-size: 0.9rem;
-      color: #718096;
-      margin-top: 8px;
-    }
+    .retry-button:hover:not(:disabled) { background: var(--booking-primary-hover, #0d47a1); }
+    .retry-button:focus-visible { outline: 2px solid var(--booking-primary, #1769ff); outline-offset: 2px; }
+    .retry-button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .retry-info { font-size: 0.85rem; color: var(--booking-muted, #667085); margin-top: 10px; }
   `;
 
   private handleRetry() {
@@ -87,7 +72,8 @@ export class ErrorDisplay extends LitElement {
     const canRetry = this.retryCount < this.maxRetries;
     
     return html`
-      <div class="error-container">
+      <div class="error-container" role="alert">
+        <svg class="error-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,17H11V15H13V17M13,13H11V7H13V13Z"/></svg>
         <div class="error-title">
           ${this.isRetrying ? 'Retrying...' : this.title}
         </div>
@@ -110,7 +96,7 @@ export class ErrorDisplay extends LitElement {
             ` : ''}
           </div>
         ` : ''}
-        ${this.showRetryButton ? html`
+        ${this.showRetryButton && (this.retryCount > 0 || !canRetry) ? html`
           <div class="retry-info">
             ${canRetry ? html`
               Attempt ${this.retryCount} of ${this.maxRetries}
