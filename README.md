@@ -50,6 +50,34 @@ ALLOWED_ORIGINS=[Domain/subdomain that can use this widget],[another (optional) 
 </body>
 ```
 
+## Marketing sources
+
+The widget can record where a customer came from (Google Business, Facebook, ...) so it can be used downstream (e.g. by [Shop Billing](https://github.com/bman46/Shop-Billing)). The source is picked up from, in order:
+
+1. the `source` attribute: `<booking-card ... source="Facebook">`
+2. `?source=` or `?utm_source=` in the URL of the page hosting the widget (remembered for the browser session)
+
+The widget only sends this as a raw hint. The worker maps it to a canonical name (`Google Business`, `Google`, `Google Ads`, `Facebook`, `Instagram`, `Yelp`, `Nextdoor`, `Referral`, `Bing`; see `src/worker/utils/marketingSource.ts`) and **ignores anything it doesn't recognise**, so reports group consistently and a URL can't inject arbitrary text. Add your own with the optional `SOURCE_MAP` variable, a JSON object of alias to display name (letters, digits, spaces and `& . , ' / + _ -`, up to 60 characters):
+
+```
+SOURCE_MAP={"summerpromo":"Summer Promo","flyer":"Flyer"}
+```
+
+The name is written as the last line of the appointment's `customerNotes`, which is the contract Shop Billing reads:
+
+```
+Please call before 9am.
+[source: Facebook]
+```
+
+`serviceNotes` is not used for this, as it can be emailed to the customer. Any `[source: ...]` a customer types in their own notes is removed so it can't spoof the marker.
+
+**Length limits:** `customerNotes` is capped at 1000 characters (`CUSTOMER_NOTES_LIMIT`, our own conservative budget rather than a verified Microsoft Graph limit). The marker can take up to 70 characters, so the customer's notes are limited to 929 (the widget shows a counter and the worker truncates as a safeguard). The marker is never truncated.
+
+## Theming
+
+Override these CSS custom properties on `booking-card` to match your site: `--booking-primary`, `--booking-primary-hover`, `--booking-text`, `--booking-muted`, `--booking-border`, `--booking-surface`, `--booking-radius`.
+
 ## Azure EntraID Configuration
 
 1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com/) as at least an [Application Developer](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/permissions-reference#application-developer).
