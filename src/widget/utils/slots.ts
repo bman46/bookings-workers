@@ -1,4 +1,5 @@
 import { parseISODuration } from './isoDuration';
+import { businessNow } from './businessTime';
 
 interface TimeSlot {
   time: string;
@@ -22,7 +23,8 @@ export function getBookableSlots(
   slotDurationMinutes: number,
   date: string, // 'YYYY-MM-DD'
   businessHours: any[],
-  minimumLeadTime?: string // Add minimum lead time parameter
+  minimumLeadTime?: string, // Add minimum lead time parameter
+  businessTimeZone = '' // slots, availability and 'now' are all business wall-clock time
 ): TimeSlot[] {
   // Parse date explicitly to avoid timezone issues
   const [year, month, day] = date.split('-').map(Number);
@@ -60,7 +62,8 @@ export function getBookableSlots(
     }
   }
 
-  const now = new Date();
+  // 'now' on the business's wall clock (slot times below are business wall-clock too).
+  const now = businessNow(businessTimeZone);
   const minimumBookingTime = new Date(now.getTime() + minimumLeadTimeMs);
 
   const slots: TimeSlot[] = [];

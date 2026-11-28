@@ -4,6 +4,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import './booking-time-slot';
 import { getBookableSlots } from '../utils/slots';
 import { getCustomerTimeZone, toIanaTimeZone } from '../utils/timezone';
+import { wallToInstant } from '../utils/businessTime';
 
 export class BookingTimePicker extends LitElement {
   @property({ type: Array }) availability: any[] = [];
@@ -62,36 +63,17 @@ export class BookingTimePicker extends LitElement {
     }
   `;
 
+  /** The real instant of a slot: the chosen date/time read on the *business's* wall clock. */
   private createSelectedDateTime(dateStr: string, timeStr: string): Date {
-    // Parse the date (YYYY-MM-DD format)
-    const [year, month, day] = dateStr.split('-').map(Number);
-    
-    // Parse the time (e.g., "9:30 AM" format)
     const isPM = timeStr.includes('PM');
     const isAM = timeStr.includes('AM');
     const [timeOnly] = timeStr.split(' ');
     const [hoursStr, minutesStr] = timeOnly.split(':');
     let hours = parseInt(hoursStr, 10);
     const minutes = parseInt(minutesStr, 10);
-    
-    // Convert to 24-hour format
-    if (isPM && hours !== 12) {
-      hours += 12;
-    } else if (isAM && hours === 12) {
-      hours = 0;
-    }
-    
-    // Create the date object (month is 0-indexed in JavaScript Date)
-    const date = new Date(year, month - 1, day, hours, minutes, 0, 0);
-    
-    // Validate the date
-    if (isNaN(date.getTime())) {
-      console.error('Invalid date created:', date);
-      // Fallback to current date
-      return new Date();
-    }
-    
-    return date;
+    if (isPM && hours !== 12) hours += 12;
+    else if (isAM && hours === 12) hours = 0;
+    return wallToInstant(dateStr, hours, minutes, this.timeZone);
   }
 
   handleTimeSelected(event: CustomEvent) {
@@ -134,8 +116,8 @@ export class BookingTimePicker extends LitElement {
     }
 
     // Check if selected date is beyond maximum advance time
-    const selectedDateObj = new Date(this.selectedDate);
-    if (selectedDateObj > this.maximumAdvanceDate) {
+    const [sy, sm, sd] = this.selectedDate.split('-').map(Number);
+    if (new Date(sy, sm - 1, sd) > this.maximumAdvanceDate) {
       return []; // Return no slots if beyond advance limit
     }
     
@@ -144,7 +126,8 @@ export class BookingTimePicker extends LitElement {
       this.slotDuration,
       this.selectedDate,
       this.businessHours,
-      this.minimumLeadTime
+      this.minimumLeadTime,
+      this.timeZone
     );
     
     const filteredSlots = allSlots.filter(slot => {

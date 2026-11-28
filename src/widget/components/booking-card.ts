@@ -9,6 +9,7 @@ import './error-display'; // Import the new error component
 import { parseISODuration } from '../utils/isoDuration';
 import { getBookableSlots } from '../utils/slots';
 import { detectSource } from '../utils/source';
+import { businessToday, formatDate } from '../utils/businessTime';
 
 export class BookingCard extends LitElement {
   @property({ type: String, attribute: 'api-url' }) apiUrl = '';
@@ -141,14 +142,14 @@ export class BookingCard extends LitElement {
     
     // Use provided dates or default to current week
     const start = weekStart ? new Date(weekStart) : new Date(this.currentWeekStart);
-    const end = weekEnd ? new Date(weekEnd) : new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const end = weekEnd ? new Date(weekEnd) : new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
 
     const startDateTime = {
-      dateTime: start.toISOString(),
+      dateTime: this.wallString(start),
       timeZone
     };
     const endDateTime = {
-      dateTime: end.toISOString(),
+      dateTime: this.wallString(end),
       timeZone
     };
 
@@ -179,12 +180,21 @@ export class BookingCard extends LitElement {
     }
   }
 
+  private get businessTimeZone(): string {
+    return this.business?.bookingPageSettings?.businessTimeZone || '';
+  }
+
+  /** Business wall-clock string (no offset) for a calendar day, the form the Bookings API expects with a timeZone. */
+  private wallString(d: Date): string {
+    return `${formatDate(d)}T00:00:00`;
+  }
+
   getMaximumAdvanceDate(): Date {
     // Get maximum advance from the selected service's scheduling policy
     const maxAdvanceISO = this.selectedService?.schedulingPolicy?.maximumAdvance || 'P60D'; // Default 60 days
     const maxAdvanceDays = parseISODuration(maxAdvanceISO).value; // Convert P10D to 10 (days)
     
-    const today = new Date();
+    const today = businessToday(this.businessTimeZone);
     const maxDate = new Date(today);
     maxDate.setDate(today.getDate() + maxAdvanceDays);
     return maxDate;
@@ -243,11 +253,11 @@ export class BookingCard extends LitElement {
     const timeZone = this.business?.bookingPageSettings?.businessTimeZone || 'UTC';
     
     const startDateTime = {
-      dateTime: weekStart.toISOString(),
+      dateTime: this.wallString(weekStart),
       timeZone
     };
     const endDateTime = {
-      dateTime: weekEnd.toISOString(),
+      dateTime: this.wallString(weekEnd),
       timeZone
     };
 
@@ -285,7 +295,8 @@ export class BookingCard extends LitElement {
       slotDuration,
       date,
       this.business?.businessHours || [],
-      minimumLeadTime
+      minimumLeadTime,
+      this.businessTimeZone
     );
   }
 
@@ -295,7 +306,7 @@ export class BookingCard extends LitElement {
     const slotDuration = parseISODuration(this.selectedService?.defaultDuration || 'PT15M').value;
     const maxAdvanceDate = this.getMaximumAdvanceDate();
     const minimumLeadTime = this.selectedService?.schedulingPolicy?.minimumLeadTime;
-    const today = new Date();
+    const today = businessToday(this.businessTimeZone);
 
     // Check each day of the week
     for (let i = 0; i < 7; i++) {
@@ -307,7 +318,7 @@ export class BookingCard extends LitElement {
       
       // Skip dates beyond maximum advance time
       if (date > maxAdvanceDate) continue;
-      const dateStr = date.toISOString().slice(0, 10);
+      const dateStr = formatDate(date);
       
       // Check if this day has business hours
       const dayOfWeek = date.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
@@ -323,7 +334,8 @@ export class BookingCard extends LitElement {
         slotDuration,
         dateStr,
         this.business?.businessHours || [],
-        minimumLeadTime
+        minimumLeadTime,
+        this.businessTimeZone
       );
       
       // Filter out unavailable time slots
@@ -374,9 +386,7 @@ export class BookingCard extends LitElement {
       ) || this.services[0];
 
       // 3. Set current week to start from today
-      const today = new Date();
-      this.currentWeekStart = new Date(today);
-      this.currentWeekStart.setHours(0, 0, 0, 0);
+      this.currentWeekStart = businessToday(this.businessTimeZone);
 
       // 4. Fetch initial availability and auto-select nearest available date
       await this.fetchAvailability();

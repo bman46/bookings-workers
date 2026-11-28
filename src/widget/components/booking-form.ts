@@ -243,39 +243,27 @@ export class BookingForm extends LitElement {
     return date.toLocaleDateString('en-US', options);
   }
 
+  /** Date headline for the chosen slot, read on the business's clock (the zone the times were shown in). */
   private formatAppointmentDate(timestamp: string): string {
-    const appointmentDate = new Date(timestamp);
-    const today = new Date();
-    
-    // Reset time to compare dates only
-    const todayDateOnly = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const appointmentDateOnly = new Date(appointmentDate.getFullYear(), appointmentDate.getMonth(), appointmentDate.getDate());
-    
-    // Calculate the difference in days
-    const timeDifference = appointmentDateOnly.getTime() - todayDateOnly.getTime();
-    const dayDifference = Math.round(timeDifference / (1000 * 60 * 60 * 24));
-    
-    // Format the month and day
-    const options: Intl.DateTimeFormatOptions = {
-      month: 'short',
-      day: 'numeric'
-    };
-    const monthDay = appointmentDateOnly.toLocaleDateString('en-US', options);
-    
-    if (dayDifference === 0) {
-      return `Today, ${monthDay}`;
-    } else if (dayDifference === 1) {
-      return `Tomorrow, ${monthDay}`;
-    }
-    
-    // For other days, show the full weekday format
-    const fullOptions: Intl.DateTimeFormatOptions = {
-      weekday: 'long',
-      month: 'short',
-      day: 'numeric'
-    };
-    
-    return appointmentDateOnly.toLocaleDateString('en-US', fullOptions);
+    const tz = toIanaTimeZone(this.businessTimeZone || 'UTC');
+    const day = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: tz }); // YYYY-MM-DD
+    const slotDay = day(new Date(timestamp));
+    const asDays = (ymd: string) => Date.UTC(...(ymd.split('-').map(Number) as [number, number, number]).map((n, i) => (i === 1 ? n - 1 : n)) as [number, number, number]) / 86400000;
+    const dayDifference = Math.round(asDays(slotDay) - asDays(day(new Date())));
+
+    const monthDay = new Date(timestamp).toLocaleDateString('en-US', { timeZone: tz, month: 'short', day: 'numeric' });
+    if (dayDifference === 0) return `Today, ${monthDay}`;
+    if (dayDifference === 1) return `Tomorrow, ${monthDay}`;
+    return new Date(timestamp).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'short', day: 'numeric' });
+  }
+
+  /** Time of the chosen slot on the business's clock; names the zone when the visitor is in a different one. */
+  private formatAppointmentTime(timestamp: string): string {
+    const tz = toIanaTimeZone(this.businessTimeZone || 'UTC');
+    const differs = !!this.businessTimeZone && getCustomerTimeZone() !== this.businessTimeZone;
+    return new Date(timestamp).toLocaleTimeString('en-US', {
+      timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true, ...(differs ? { timeZoneName: 'short' } : {})
+    });
   }
 
   private validateForm(): boolean {
@@ -687,11 +675,7 @@ export class BookingForm extends LitElement {
         </div>
         <div class="summary-text">
           <h4>${this.formatAppointmentDate(this.selectedTimestamp)}</h4>
-          <div class="appointment-time">${new Date(this.selectedTimestamp).toLocaleTimeString('en-US', {
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true
-          })}</div>
+          <div class="appointment-time">${this.formatAppointmentTime(this.selectedTimestamp)}</div>
         </div>
         <button type="button" class="change-button" @click=${this.handleChangeAppointment}>
           Change
