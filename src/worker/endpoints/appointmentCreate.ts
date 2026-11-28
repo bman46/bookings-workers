@@ -73,6 +73,10 @@ export class AppointmentCreate extends OpenAPIRoute {
         const appointmentData = {
             ...appointmentFields,
             customerNotes: composeCustomerNotes(appointmentFields.customerNotes, sourceName),
+            // serviceNotes can be emailed to the customer: never carry a source marker there.
+            ...(appointmentFields.serviceNotes !== undefined
+                ? { serviceNotes: composeCustomerNotes(appointmentFields.serviceNotes, null) }
+                : {}),
         };
 
         console.log("Creating appointment for bookingBusinessesSlug:", bookingBusinessesSlug);

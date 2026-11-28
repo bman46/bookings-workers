@@ -13,8 +13,8 @@ export class BookingTimeSlot extends LitElement {
 
   static styles = css`
     .slots {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
       gap: 10px;
       margin-bottom: 8px;
     }
@@ -30,8 +30,12 @@ export class BookingTimeSlot extends LitElement {
       font-size: 1rem;
       transition: background 0.15s;
     }
+    .slot:focus-visible {
+      outline: 2px solid var(--booking-primary, #1769ff);
+      outline-offset: 2px;
+    }
     .slot:hover:not([disabled]), .slot.selected:not([disabled]) {
-      background: #1769ff;
+      background: var(--booking-primary, #1769ff);
       color: #fff;
     }
     .slot[disabled] {
