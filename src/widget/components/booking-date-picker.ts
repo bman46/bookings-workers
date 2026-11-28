@@ -2,6 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { getBookableSlots } from '../utils/slots';
+import { businessToday, formatDate } from '../utils/businessTime';
 
 export class BookingDatePicker extends LitElement {
   @property({ type: Array }) businessHours: any[] = [];
@@ -130,8 +131,7 @@ export class BookingDatePicker extends LitElement {
     }
     
     // Don't allow navigation to past weeks
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = businessToday(this.timeZone);
     if (direction === 'prev' && newWeekStart < today) {
       return;
     }
@@ -151,14 +151,13 @@ export class BookingDatePicker extends LitElement {
   getWeekDays() {
     const days = [];
     const startDate = new Date(this.currentWeekStart);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = businessToday(this.timeZone);
     
     for (let i = 0; i < 7; i++) {
       const date = new Date(startDate);
       date.setDate(startDate.getDate() + i);
       
-      const dateStr = date.toISOString().slice(0, 10);
+      const dateStr = formatDate(date);
       const dayName = date.toLocaleDateString('en-US', { weekday: 'short' });
       const fullLabel = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
       
@@ -182,7 +181,8 @@ export class BookingDatePicker extends LitElement {
           this.slotDuration,
           dateStr,
           this.businessHours,
-          this.minimumLeadTime // Pass minimum lead time
+          this.minimumLeadTime, // Pass minimum lead time
+          this.timeZone
         );
         
         let availableSlots = slotsForDay.filter(slot => slot.available);
@@ -223,7 +223,7 @@ export class BookingDatePicker extends LitElement {
 
   render() {
     const weekDays = this.getWeekDays();
-    const today = new Date();
+    const today = businessToday(this.timeZone);
     const canGoPrev = this.currentWeekStart > today && !this.loading;
     
     // Check if next week would exceed maximum advance date

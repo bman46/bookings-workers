@@ -257,6 +257,7 @@ cp test/ui/page.html dist/test.html
 node test/ui/mock-server.mjs 8799 &
 node test/ui/states.mjs      # behaviour checks at 320/375/768/1280px, iPhone 13 and Pixel 7 emulation
 node test/ui/shots.mjs shots # screenshots of every step at several widths
+node test/ui/timezones.mjs   # books under several visitor time zones; checks the day shown and the time sent to the API
 ```
 
 The widget can be themed from the host page with CSS variables on `booking-card`, e.g. `--booking-primary`, `--booking-primary-hover`, `--booking-radius`.
