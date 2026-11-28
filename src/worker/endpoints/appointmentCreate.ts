@@ -3,6 +3,13 @@ import { z } from "zod";
 import { type AppContext } from "../types/service";
 import { requestMicrosoftGraphJwt } from "../utils/microsoftAuth";
 import { AppointmentObject } from "../types/appointment";
+import { composeCustomerNotes, resolveSourceName } from "../utils/marketingSource";
+
+// The widget may add a raw `source` hint (e.g. from ?source=facebook). It is resolved to a canonical name and
+// written into customerNotes below; it is never forwarded to Microsoft Graph.
+const AppointmentRequest = AppointmentObject.extend({
+    source: z.string().max(100).optional(),
+});
 
 export class AppointmentCreate extends OpenAPIRoute {
     schema = {
@@ -15,7 +22,7 @@ export class AppointmentCreate extends OpenAPIRoute {
             body: {
                 content: {
                     "application/json": {
-                        schema: AppointmentObject,
+                        schema: AppointmentRequest,
                     },
                 },
             },
@@ -61,10 +68,19 @@ export class AppointmentCreate extends OpenAPIRoute {
         // Get validated data
         const data = await this.getValidatedData<typeof this.schema>();
         const { bookingBusinessesSlug } = data.params;
-        const appointmentData = data.body;
+        const { source, ...appointmentFields } = data.body;
+        const sourceName = resolveSourceName(source, c.env);
+        const appointmentData = {
+            ...appointmentFields,
+            customerNotes: composeCustomerNotes(appointmentFields.customerNotes, sourceName),
+            // serviceNotes can be emailed to the customer: never carry a source marker there.
+            ...(appointmentFields.serviceNotes !== undefined
+                ? { serviceNotes: composeCustomerNotes(appointmentFields.serviceNotes, null) }
+                : {}),
+        };
 
         console.log("Creating appointment for bookingBusinessesSlug:", bookingBusinessesSlug);
-        console.log("data: ", appointmentData);
+        console.log("data: ", appointmentData, "source:", sourceName);
 
         // Fetch from MSFT graph API
         const jwt = await requestMicrosoftGraphJwt(c.env);

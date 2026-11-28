@@ -4,6 +4,10 @@ import './error-display';
 import { parseISODuration } from '../utils/isoDuration';
 import { getCustomerTimeZone, toIanaTimeZone } from '../utils/timezone';
 
+// Keep in step with USER_NOTES_LIMIT in src/worker/utils/marketingSource.ts. The worker also enforces it
+// (it appends a source marker to customerNotes and truncates the customer's text to make room).
+const NOTES_MAX_LENGTH = 929;
+
 export class BookingForm extends LitElement {
   @property({ type: Object }) selectedService: any = null;
   @property({ type: String }) selectedTimestamp = '';
@@ -12,6 +16,7 @@ export class BookingForm extends LitElement {
   @property({ type: String }) apiUrl = '';
   @property({ type: String }) bookingsId = '';
   @property({ type: String }) businessTimeZone = ''; // Add business timezone property
+  @property({ type: String }) source = ''; // raw marketing source hint; the worker maps it to a canonical name
 
   @state() customerName = '';
   @state() customerPhone = '';
@@ -28,9 +33,10 @@ export class BookingForm extends LitElement {
 
   static styles = css`
     .appointment-summary {
-      background: #f8f9fa;
+      background: #f8f9fb;
+      border: 1px solid var(--booking-border, #e4e7ec);
       padding: 16px;
-      border-radius: 8px;
+      border-radius: 10px;
       margin-bottom: 24px;
     }
 
@@ -62,7 +68,7 @@ export class BookingForm extends LitElement {
     .change-button {
       background: none;
       border: none;
-      color: #1769ff;
+      color: var(--booking-primary, #1769ff);
       font-size: 0.9rem;
       cursor: pointer;
       text-decoration: underline;
@@ -71,7 +77,7 @@ export class BookingForm extends LitElement {
     }
 
     .change-button:hover {
-      color: #0d47a1;
+      color: var(--booking-primary-hover, #0d47a1);
     }
 
     .form-section {
@@ -108,16 +114,16 @@ export class BookingForm extends LitElement {
       padding: 12px;
       border: 1px solid #ddd;
       border-radius: 6px;
-      font-size: 0.95rem;
+      font-size: 1rem; /* 16px avoids iOS zoom-on-focus */
       font-family: inherit;
-      transition: border-color 0.2s;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
 
     .form-group input:focus,
     .form-group textarea:focus {
       outline: none;
-      border-color: #1769ff;
-      box-shadow: 0 0 0 2px rgba(23, 105, 255, 0.1);
+      border-color: var(--booking-primary, #1769ff);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--booking-primary, #1769ff) 18%, transparent);
     }
 
     .form-group.error input,
@@ -138,7 +144,7 @@ export class BookingForm extends LitElement {
     .add-notes-button {
       background: none;
       border: none;
-      color: #1769ff;
+      color: var(--booking-primary, #1769ff);
       font-size: 0.9rem;
       cursor: pointer;
       text-decoration: underline;
@@ -146,7 +152,7 @@ export class BookingForm extends LitElement {
     }
 
     .add-notes-button:hover {
-      color: #0d47a1;
+      color: var(--booking-primary-hover, #0d47a1);
     }
 
     .notes-textarea {
@@ -158,9 +164,34 @@ export class BookingForm extends LitElement {
       resize: vertical;
     }
 
+    .char-count {
+      text-align: right;
+      font-size: 0.8rem;
+      color: var(--booking-muted, #667085);
+      margin-top: 4px;
+    }
+
+    .char-count.near-limit {
+      color: #b54708;
+      font-weight: 600;
+    }
+
+    .form-group input:focus-visible,
+    .form-group textarea:focus-visible,
+    .submit-button:focus-visible,
+    .change-button:focus-visible,
+    .add-notes-button:focus-visible {
+      outline: 2px solid var(--booking-primary, #1769ff);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .loading-spinner { animation-duration: 3s; }
+    }
+
     .submit-button {
       width: 100%;
-      background: #1769ff;
+      background: var(--booking-primary, #1769ff);
       color: white;
       border: none;
       padding: 14px 24px;
@@ -173,7 +204,7 @@ export class BookingForm extends LitElement {
     }
 
     .submit-button:hover:not(:disabled) {
-      background: #0d47a1;
+      background: var(--booking-primary-hover, #0d47a1);
     }
 
     .submit-button:disabled {
@@ -442,8 +473,9 @@ export class BookingForm extends LitElement {
         isCustomerAllowedToManageBooking: true,
         optOutOfCustomerEmail: false,
         isSelfServiceEnabled: true,
-        customerNotes: this.notes || "",
-        serviceNotes: ("Customer note: "+this.notes) || "",
+        customerNotes: this.notes.trim(),
+        serviceNotes: this.notes.trim() ? 'Customer note: ' + this.notes.trim() : '',
+        ...(this.source ? { source: this.source } : {}),
         customers: [
           {
             name: this.customerName,
@@ -727,6 +759,10 @@ export class BookingForm extends LitElement {
             <input
               type="text"
               id="name"
+              name="name"
+              autocomplete="name"
+              aria-required="true"
+              aria-invalid=${this.errors.name ? 'true' : 'false'}
               .value=${this.customerName}
               @input=${(e: Event) => {
                 this.customerName = (e.target as HTMLInputElement).value;
@@ -736,7 +772,7 @@ export class BookingForm extends LitElement {
               placeholder="Enter your name"
               ?disabled=${this.isSubmitting}
             />
-            ${this.errors.name ? html`<div class="error-message">${this.errors.name}</div>` : ''}
+            ${this.errors.name ? html`<div class="error-message" role="alert">${this.errors.name}</div>` : ''}
           </div>
 
           <div class="form-group ${this.errors.phone ? 'error' : ''}">
@@ -744,6 +780,11 @@ export class BookingForm extends LitElement {
             <input
               type="tel"
               id="phone"
+              name="phone"
+              autocomplete="tel-national"
+              inputmode="tel"
+              aria-required="true"
+              aria-invalid=${this.errors.phone ? 'true' : 'false'}
               .value=${this.customerPhone}
               @input=${(e: Event) => {
                 this.handlePhoneInput(e);
@@ -754,7 +795,7 @@ export class BookingForm extends LitElement {
               maxlength="14"
               ?disabled=${this.isSubmitting}
             />
-            ${this.errors.phone ? html`<div class="error-message">${this.errors.phone}</div>` : ''}
+            ${this.errors.phone ? html`<div class="error-message" role="alert">${this.errors.phone}</div>` : ''}
           </div>
 
           <div class="form-group ${this.errors.email ? 'error' : ''}">
@@ -762,6 +803,10 @@ export class BookingForm extends LitElement {
             <input
               type="email"
               id="email"
+              name="email"
+              autocomplete="email"
+              aria-required="true"
+              aria-invalid=${this.errors.email ? 'true' : 'false'}
               .value=${this.customerEmail}
               @input=${(e: Event) => {
                 this.customerEmail = (e.target as HTMLInputElement).value;
@@ -771,7 +816,7 @@ export class BookingForm extends LitElement {
               placeholder="Enter your email address"
               ?disabled=${this.isSubmitting}
             />
-            ${this.errors.email ? html`<div class="error-message">${this.errors.email}</div>` : ''}
+            ${this.errors.email ? html`<div class="error-message" role="alert">${this.errors.email}</div>` : ''}
           </div>
 
           <div class="notes-section">
@@ -790,8 +835,13 @@ export class BookingForm extends LitElement {
                     if (this.submitError) this.clearError();
                   }}
                   placeholder="Any special requests or notes..."
+                  maxlength=${NOTES_MAX_LENGTH}
+                  aria-describedby="notes-count"
                   ?disabled=${this.isSubmitting}
                 ></textarea>
+                <div id="notes-count" class="char-count ${this.notes.length >= NOTES_MAX_LENGTH - 50 ? 'near-limit' : ''}">
+                  ${this.notes.length}/${NOTES_MAX_LENGTH}
+                </div>
               </div>
             `}
           </div>

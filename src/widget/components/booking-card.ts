@@ -8,12 +8,15 @@ import './booking-confirmation';
 import './error-display'; // Import the new error component
 import { parseISODuration } from '../utils/isoDuration';
 import { getBookableSlots } from '../utils/slots';
+import { detectSource } from '../utils/source';
 
 export class BookingCard extends LitElement {
   @property({ type: String, attribute: 'api-url' }) apiUrl = '';
   @property({ type: String, attribute: 'bookings-id' }) bookingsId = '';
   @property({ type: String, attribute: 'service-displayname' }) serviceDisplayName = '';
   @property({ type: String }) icon = '';
+  /** Optional marketing source, e.g. "Facebook". Falls back to ?source= / ?utm_source= on the page URL. */
+  @property({ type: String }) source = '';
 
   @state() business: any = null;
   @state() services: any[] = [];
@@ -33,13 +36,29 @@ export class BookingCard extends LitElement {
   @state() isRetrying = false;
 
   static styles = css`
+    :host {
+      /* Host pages can theme the widget by overriding these. */
+      --booking-primary: #1769ff;
+      --booking-primary-hover: #0d47a1;
+      --booking-text: #1f2933;
+      --booking-muted: #667085;
+      --booking-border: #e4e7ec;
+      --booking-surface: #ffffff;
+      --booking-radius: 14px;
+      display: block;
+      color: var(--booking-text);
+    }
     .card {
-      border: 1px solid #eee;
-      border-radius: 12px;
+      border: 1px solid var(--booking-border);
+      border-radius: var(--booking-radius);
       padding: 24px;
-      background: #fff;
+      background: var(--booking-surface);
       margin: 0 auto;
-      font-family: system-ui, sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.06);
+    }
+    @media (max-width: 480px) {
+      .card { padding: 16px; }
     }
     hr {
       border: none;
@@ -62,7 +81,7 @@ export class BookingCard extends LitElement {
       width: 40px;
       height: 40px;
       border: 3px solid #f0f0f0;
-      border-top: 3px solid #1769ff;
+      border-top: 3px solid var(--booking-primary);
       border-radius: 50%;
       animation: spin 1s linear infinite;
       margin-bottom: 16px;
@@ -116,6 +135,8 @@ export class BookingCard extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    // Capture early so a campaign URL is remembered even if the visitor browses before booking.
+    detectSource(this.source);
     this.fetchAll();
   }
 
@@ -517,6 +538,7 @@ export class BookingCard extends LitElement {
             .businessTimeZone=${this.business?.bookingPageSettings?.businessTimeZone || 'Coordinated Universal Time'}
             .apiUrl=${this.apiUrl}
             .bookingsId=${this.bookingsId}
+            .source=${detectSource(this.source)}
             @booking-confirmed=${this.handleBookingConfirmed}
             @change-appointment=${this.handleChangeAppointment}>
           </booking-form>

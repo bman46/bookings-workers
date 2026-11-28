@@ -24,6 +24,7 @@ export class BookingDatePicker extends LitElement {
       gap: 8px;
     }
     .nav-btn {
+      white-space: nowrap;
       padding: 8px 12px;
       border: 1px solid #ddd;
       border-radius: 6px;
@@ -42,6 +43,15 @@ export class BookingDatePicker extends LitElement {
     .week-range {
       font-weight: 500;
       font-size: 1.04rem;
+    }
+    .nav-btn:focus-visible, .day:focus-visible {
+      outline: 2px solid var(--booking-primary, #1769ff);
+      outline-offset: 2px;
+    }
+    @media (max-width: 400px) {
+      .week-header { gap: 8px; }
+      .week-range { font-size: 0.95rem; }
+      .nav-btn { padding: 8px 10px; font-size: 0.85rem; }
     }
     .days { 
       display: flex; 
