@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { property, state } from 'lit/decorators.js';
+import { keyed } from 'lit/directives/keyed.js';
 import { getBookableSlots } from '../utils/slots';
 
 export class BookingDatePicker extends LitElement {
@@ -10,104 +11,103 @@ export class BookingDatePicker extends LitElement {
   @property({ type: Object }) currentWeekStart = new Date();
   @property({ type: Object }) maximumAdvanceDate = new Date();
   @property({ type: String }) minimumLeadTime = '';
+  @property({ type: Boolean }) loading = false;
   @state() selectedDate = '';
 
   static styles = css`
+    :host { display: block; }
     .week-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       margin-bottom: 12px;
     }
-    .week-nav {
-      display: flex;
-      gap: 8px;
-    }
-    .nav-btn {
-      white-space: nowrap;
-      padding: 8px 12px;
-      border: 1px solid #ddd;
-      border-radius: 6px;
-      background: #fff;
-      cursor: pointer;
-      font-size: 0.9rem;
-      transition: background 0.15s;
-    }
-    .nav-btn:hover {
-      background: #f5f5f5;
-    }
-    .nav-btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
     .week-range {
-      font-weight: 500;
-      font-size: 1.04rem;
+      font-weight: 600;
+      font-size: 1.05rem;
+      color: var(--booking-text, #1f2933);
     }
+    .week-nav { display: flex; gap: 6px; }
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: 1px solid var(--booking-border, #e4e7ec);
+      border-radius: 10px;
+      background: var(--booking-surface, #fff);
+      color: var(--booking-text, #1f2933);
+      cursor: pointer;
+      font: inherit;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .nav-btn svg { width: 18px; height: 18px; }
+    .nav-btn:hover:not(:disabled) { background: var(--booking-primary-soft, #eef4ff); border-color: var(--booking-primary, #1769ff); }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .nav-btn:focus-visible, .day:focus-visible {
       outline: 2px solid var(--booking-primary, #1769ff);
       outline-offset: 2px;
     }
-    @media (max-width: 400px) {
-      .week-header { gap: 8px; }
-      .week-range { font-size: 0.95rem; }
-      .nav-btn { padding: 8px 10px; font-size: 0.85rem; }
+    /* Seven equal columns: the whole week is always visible, no sideways scrolling. */
+    .days {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
     }
-    .days { 
-      display: flex; 
-      gap: 8px; 
-      margin-bottom: 8px;
-      overflow-x: auto;
-      padding-bottom: 4px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .days::-webkit-scrollbar {
-      height: 4px;
-    }
-    .days::-webkit-scrollbar-track {
-      background: #f1f1f1;
-      border-radius: 2px;
-    }
-    .days::-webkit-scrollbar-thumb {
-      background: #c1c1c1;
-      border-radius: 2px;
-    }
-    .days::-webkit-scrollbar-thumb:hover {
-      background: #a8a8a8;
-    }
+    .days.loading { opacity: 0.45; pointer-events: none; transition: opacity 0.15s; }
+    .days.enter { animation: week-in 0.22s ease-out; }
+    @keyframes week-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    .week-range.loading::after { content: ''; display: inline-block; width: 12px; height: 12px; margin-left: 8px; vertical-align: -1px; border: 2px solid var(--booking-primary, #1769ff); border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .days.enter, .week-range.loading::after { animation: none; } }
     .day {
+      position: relative;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: #f5f5f5;
-      color: #222;
-      font-weight: 500;
+      justify-content: center;
+      gap: 2px;
+      min-height: 58px;
+      padding: 6px 0;
+      border-radius: 10px;
+      background: var(--booking-surface-alt, #f6f7f9);
+      color: var(--booking-text, #1f2933);
       cursor: pointer;
-      min-width: 48px;
-      flex-shrink: 0;
-      border: none;
-      outline: none;
-      transition: background 0.15s;
-      font-size: 1rem;
+      border: 1px solid transparent;
+      font: inherit;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    @media (hover: hover) {
+      .day:hover:not(:disabled):not(.active) { background: var(--booking-primary-soft, #eef4ff); border-color: var(--booking-primary, #1769ff); }
     }
     .day.active {
-      background: #1769ff;
-      color: #fff;
+      background: var(--booking-primary, #1769ff);
+      color: var(--booking-on-primary, #fff);
     }
-    .day.disabled {
-      background: #f0f0f0;
-      color: #bbb;
+    .day:disabled {
+      background: transparent;
+      color: #98a2b3;
       cursor: not-allowed;
     }
-    .day-label {
-      font-size: 0.85rem;
-      margin-bottom: 2px;
+    .day:disabled .day-date { font-weight: 500; }
+    .day-label { font-size: 0.78rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.85; }
+    .day-date { font-size: 1.05rem; font-weight: 700; }
+    .today-dot {
+      position: absolute;
+      bottom: 4px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.7;
     }
-    .day-date {
-      font-size: 1rem;
-      font-weight: 600;
+    @media (max-width: 400px) {
+      .days { gap: 4px; }
+      .day { min-height: 54px; border-radius: 8px; }
+      .day-label { font-size: 0.7rem; letter-spacing: 0; }
     }
   `;
 
@@ -160,6 +160,7 @@ export class BookingDatePicker extends LitElement {
       
       const dateStr = date.toISOString().slice(0, 10);
       const dayName = date.toLocaleDateString('en-US', { weekday: 'short' });
+      const fullLabel = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
       
       // Check if date is beyond maximum advance time
       const isBeyondAdvanceLimit = date > this.maximumAdvanceDate;
@@ -192,8 +193,9 @@ export class BookingDatePicker extends LitElement {
       days.push({
         date: dateStr,
         dayName,
+        fullLabel,
         dayNumber: date.getDate(),
-        isToday: dateStr === new Date().toISOString().slice(0, 10),
+        isToday: date.getTime() === today.getTime(),
         isSelected: dateStr === this.selectedDate,
         isDisabled: !hasBusinessHours || !hasAvailableSlots || isPastDate || isBeyondAdvanceLimit
       });
@@ -216,48 +218,56 @@ export class BookingDatePicker extends LitElement {
       day: 'numeric' 
     });
     
-    return `${startStr} - ${endStr}`;
+    return `${startStr} – ${endStr}`;
   }
 
   render() {
     const weekDays = this.getWeekDays();
     const today = new Date();
-    const canGoPrev = this.currentWeekStart > today;
+    const canGoPrev = this.currentWeekStart > today && !this.loading;
     
     // Check if next week would exceed maximum advance date
     const nextWeekStart = new Date(this.currentWeekStart);
     nextWeekStart.setDate(nextWeekStart.getDate() + 7);
-    const canGoNext = nextWeekStart <= this.maximumAdvanceDate;
+    const canGoNext = nextWeekStart <= this.maximumAdvanceDate && !this.loading;
+
+    const chevron = (d: string) => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 
     return html`
       <div class="week-header">
-        <div class="week-range">${this.getWeekRange()}</div>
+        <div class="week-range ${this.loading ? 'loading' : ''}" aria-live="polite">${this.getWeekRange()}</div>
         <div class="week-nav">
-          <button 
-            class="nav-btn" 
+          <button
+            class="nav-btn"
+            aria-label="Previous week"
             ?disabled=${!canGoPrev}
             @click=${() => this.navigateWeek('prev')}>
-            ← Prev
+            ${chevron('M15 6l-6 6 6 6')}
           </button>
-          <button 
-            class="nav-btn" 
+          <button
+            class="nav-btn"
+            aria-label="Next week"
             ?disabled=${!canGoNext}
             @click=${() => this.navigateWeek('next')}>
-            Next →
+            ${chevron('M9 6l6 6-6 6')}
           </button>
         </div>
       </div>
-      <div class="days">
+      ${keyed(this.currentWeekStart.getTime(), html`
+      <div class="days enter ${this.loading ? 'loading' : ''}" role="group" aria-label="Choose a day" aria-busy=${this.loading ? 'true' : 'false'}>
         ${weekDays.map(day => html`
-          <button 
-            class="day ${day.isSelected ? 'active' : ''} ${day.isDisabled ? 'disabled' : ''}"
+          <button
+            class="day ${day.isSelected ? 'active' : ''}"
             ?disabled=${day.isDisabled}
+            aria-pressed=${day.isSelected ? 'true' : 'false'}
+            aria-label="${day.fullLabel}${day.isToday ? ' (today)' : ''}${day.isDisabled ? ', unavailable' : ''}"
             @click=${() => !day.isDisabled && this.selectDate(day.date)}>
             <span class="day-label">${day.dayName}</span>
             <span class="day-date">${day.dayNumber}</span>
+            ${day.isToday ? html`<span class="today-dot"></span>` : ''}
           </button>
         `)}
-      </div>
+      </div>`)}
     `;
   }
 }

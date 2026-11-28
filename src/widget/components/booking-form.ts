@@ -32,243 +32,201 @@ export class BookingForm extends LitElement {
   @state() retryErrorMessage = '';
 
   static styles = css`
+    :host { display: block; }
     .appointment-summary {
-      background: #f8f9fb;
-      border: 1px solid var(--booking-border, #e4e7ec);
-      padding: 16px;
-      border-radius: 10px;
-      margin-bottom: 24px;
-    }
-
-    .appointment-summary h4 {
-      margin: 0 0 8px 0;
-      font-size: 1rem;
-      font-weight: 600;
-      color: #333;
-    }
-
-    .appointment-time {
       display: flex;
       align-items: center;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
-    .appointment-time svg {
-      width: 16px;
-      height: 16px;
-      color: #666;
-    }
-
-    .appointment-time span {
-      font-size: 0.95rem;
-      color: #666;
-    }
-
-    .change-button {
-      background: none;
-      border: none;
-      color: var(--booking-primary, #1769ff);
-      font-size: 0.9rem;
-      cursor: pointer;
-      text-decoration: underline;
-      padding: 0;
-      margin-top: 8px;
-    }
-
-    .change-button:hover {
-      color: var(--booking-primary-hover, #0d47a1);
-    }
-
-    .form-section {
+      gap: 14px;
+      background: var(--booking-primary-soft, #eef4ff);
+      border: 1px solid color-mix(in srgb, var(--booking-primary, #1769ff) 25%, #fff);
+      padding: 14px 16px;
+      border-radius: 12px;
       margin-bottom: 24px;
     }
+    .summary-icon {
+      width: 40px; height: 40px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 10px;
+      background: var(--booking-primary, #1769ff);
+      color: var(--booking-on-primary, #fff);
+    }
+    .summary-icon svg { width: 22px; height: 22px; }
+    .summary-text { flex: 1; min-width: 0; }
+    .appointment-summary h4 { margin: 0; font-size: 1rem; font-weight: 700; color: var(--booking-text, #1f2933); }
+    .appointment-time { margin-top: 2px; font-size: 0.95rem; color: var(--booking-muted, #667085); }
 
-    .form-section h4 {
-      margin: 0 0 16px 0;
-      font-size: 1.1rem;
+    .change-button {
+      flex-shrink: 0;
+      min-height: 40px;
+      padding: 0 14px;
+      background: var(--booking-surface, #fff);
+      border: 1px solid var(--booking-border, #e4e7ec);
+      border-radius: 10px;
+      color: var(--booking-primary, #1769ff);
+      font: inherit;
+      font-size: 0.9rem;
       font-weight: 600;
-      color: #333;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
     }
+    .change-button:hover { border-color: var(--booking-primary, #1769ff); background: var(--booking-primary-soft, #eef4ff); }
 
-    .form-group {
-      margin-bottom: 16px;
-    }
-
+    .form-section { margin-bottom: 20px; }
+    .form-section h4 { margin: 0 0 16px 0; font-size: 1.1rem; font-weight: 700; color: var(--booking-text, #1f2933); }
+    .form-group { margin-bottom: 16px; }
     .form-group label {
       display: block;
       margin-bottom: 6px;
       font-size: 0.9rem;
-      font-weight: 500;
-      color: #333;
+      font-weight: 600;
+      color: var(--booking-text, #1f2933);
     }
-
-    .required {
-      color: #d32f2f;
-    }
+    .required { color: var(--booking-danger, #b42318); }
+    .optional { color: var(--booking-muted, #667085); font-weight: 400; }
 
     .form-group input,
     .form-group textarea {
       width: 100%;
       box-sizing: border-box;
-      padding: 12px;
-      border: 1px solid #ddd;
-      border-radius: 6px;
+      min-height: 48px;
+      padding: 12px 14px;
+      border: 1px solid #cfd4dc;
+      border-radius: 10px;
+      background: var(--booking-surface, #fff);
+      color: var(--booking-text, #1f2933);
       font-size: 1rem; /* 16px avoids iOS zoom-on-focus */
       font-family: inherit;
       transition: border-color 0.2s, box-shadow 0.2s;
     }
-
+    .form-group input::placeholder, .form-group textarea::placeholder { color: #98a2b3; }
     .form-group input:focus,
     .form-group textarea:focus {
       outline: none;
       border-color: var(--booking-primary, #1769ff);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--booking-primary, #1769ff) 18%, transparent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--booking-primary, #1769ff) 20%, transparent);
     }
-
+    .form-group input:disabled, .form-group textarea:disabled { background: var(--booking-surface-alt, #f6f7f9); }
     .form-group.error input,
     .form-group.error textarea {
-      border-color: #d32f2f;
+      border-color: var(--booking-danger, #b42318);
+      background: var(--booking-danger-bg, #fef3f2);
     }
+    .form-group.error input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--booking-danger, #b42318) 20%, transparent); }
 
     .error-message {
-      color: #d32f2f;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--booking-danger, #b42318);
       font-size: 0.85rem;
-      margin-top: 4px;
+      font-weight: 500;
+      margin-top: 6px;
     }
+    .error-message svg { width: 14px; height: 14px; flex-shrink: 0; }
 
-    .notes-section {
-      margin-top: 16px;
-    }
-
+    .notes-section { margin-top: 4px; }
     .add-notes-button {
+      min-height: 40px;
       background: none;
       border: none;
       color: var(--booking-primary, #1769ff);
-      font-size: 0.9rem;
+      font: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
       cursor: pointer;
-      text-decoration: underline;
       padding: 0;
     }
-
-    .add-notes-button:hover {
-      color: var(--booking-primary-hover, #0d47a1);
-    }
-
-    .notes-textarea {
-      margin-top: 12px;
-    }
-
-    .notes-textarea textarea {
-      min-height: 80px;
-      resize: vertical;
-    }
-
-    .char-count {
-      text-align: right;
-      font-size: 0.8rem;
-      color: var(--booking-muted, #667085);
-      margin-top: 4px;
-    }
-
-    .char-count.near-limit {
-      color: #b54708;
-      font-weight: 600;
-    }
+    .add-notes-button:hover { color: var(--booking-primary-hover, #0d47a1); text-decoration: underline; }
+    .notes-textarea { margin-top: 4px; }
+    .notes-textarea textarea { min-height: 96px; resize: vertical; }
+    .char-count { text-align: right; font-size: 0.8rem; color: var(--booking-muted, #667085); margin-top: 4px; }
+    .char-count.near-limit { color: #b54708; font-weight: 600; }
 
     .form-group input:focus-visible,
-    .form-group textarea:focus-visible,
+    .form-group textarea:focus-visible { outline: none; }
     .submit-button:focus-visible,
     .change-button:focus-visible,
-    .add-notes-button:focus-visible {
+    .add-notes-button:focus-visible,
+    .cancel-button:focus-visible {
       outline: 2px solid var(--booking-primary, #1769ff);
       outline-offset: 2px;
     }
 
-    @media (prefers-reduced-motion: reduce) {
-      .loading-spinner { animation-duration: 3s; }
-    }
-
     .submit-button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
       width: 100%;
+      min-height: 50px;
       background: var(--booking-primary, #1769ff);
-      color: white;
+      color: var(--booking-on-primary, #fff);
       border: none;
-      padding: 14px 24px;
-      border-radius: 8px;
-      font-size: 1rem;
+      padding: 12px 24px;
+      border-radius: 10px;
+      font: inherit;
       font-weight: 600;
       cursor: pointer;
-      transition: background-color 0.2s;
-      margin-top: 8px;
+      transition: background-color 0.2s, opacity 0.2s;
     }
-
-    .submit-button:hover:not(:disabled) {
-      background: var(--booking-primary-hover, #0d47a1);
-    }
-
-    .submit-button:disabled {
-      background: #ccc;
-      cursor: not-allowed;
-    }
+    .submit-button:hover:not(:disabled) { background: var(--booking-primary-hover, #0d47a1); }
+    .submit-button:disabled { opacity: 0.7; cursor: progress; }
 
     .loading-spinner {
       display: inline-block;
       width: 16px;
       height: 16px;
-      border: 2px solid #ffffff;
+      border: 2px solid currentColor;
       border-radius: 50%;
       border-top-color: transparent;
-      animation: spin 1s ease-in-out infinite;
+      animation: spin 0.8s linear infinite;
       margin-right: 8px;
     }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .loading-spinner { animation-duration: 3s; } }
 
     .submit-error {
-      background: #fff5f5;
-      border: 1px solid #fed7d7;
-      border-radius: 6px;
-      padding: 12px;
+      background: var(--booking-danger-bg, #fef3f2);
+      border: 1px solid var(--booking-danger-border, #fecdca);
+      border-radius: 10px;
+      padding: 12px 14px;
       margin-bottom: 16px;
     }
-    
-    .submit-error-message {
-      color: #c53030;
-      font-size: 0.9rem;
-      font-weight: 500;
-      margin-bottom: 8px;
-    }
-    
-    .submit-error-details {
-      color: #742a2a;
-      font-size: 0.85rem;
-      line-height: 1.4;
-    }
-    
+    .submit-error-message { color: var(--booking-danger, #b42318); font-size: 0.95rem; font-weight: 700; margin-bottom: 4px; }
+    .submit-error-details { color: #55160c; font-size: 0.88rem; line-height: 1.45; overflow-wrap: anywhere; }
+
     .overlay {
       position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: rgba(0, 0, 0, 0.5);
+      inset: 0;
+      background: rgba(16, 24, 40, 0.55);
       display: flex;
       align-items: center;
       justify-content: center;
       z-index: 1000;
+      padding: 16px;
+      box-sizing: border-box;
     }
-    
     .retry-dialog {
-      background: white;
-      padding: 24px;
-      border-radius: 12px;
+      background: var(--booking-surface, #fff);
+      padding: 20px;
+      border-radius: 14px;
+      width: 100%;
       max-width: 400px;
-      margin: 20px;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+      box-shadow: 0 20px 40px rgba(16, 24, 40, 0.25);
     }
+    .cancel-button {
+      display: block;
+      margin: 12px auto 0;
+      min-height: 44px;
+      padding: 8px 20px;
+      border: 1px solid var(--booking-border, #e4e7ec);
+      background: var(--booking-surface, #fff);
+      color: var(--booking-text, #1f2933);
+      border-radius: 10px;
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .cancel-button:hover { background: var(--booking-surface-alt, #f6f7f9); }
   `;
 
   private formatDateTime(timestamp: string): string {
@@ -299,7 +257,7 @@ export class BookingForm extends LitElement {
     
     // Format the month and day
     const options: Intl.DateTimeFormatOptions = {
-      month: 'long',
+      month: 'short',
       day: 'numeric'
     };
     const monthDay = appointmentDateOnly.toLocaleDateString('en-US', options);
@@ -313,7 +271,7 @@ export class BookingForm extends LitElement {
     // For other days, show the full weekday format
     const fullOptions: Intl.DateTimeFormatOptions = {
       weekday: 'long',
-      month: 'long',
+      month: 'short',
       day: 'numeric'
     };
     
@@ -335,11 +293,9 @@ export class BookingForm extends LitElement {
       this.errors.phone = 'Phone number is required';
       isValid = false;
     } else {
-      // Basic phone validation
-      const phoneRegex = /^[\+]?[1-9][\d]{0,15}$/;
-      const cleanPhone = this.customerPhone.replace(/\s|-|\(|\)/g, '');
-      if (!phoneRegex.test(cleanPhone)) {
-        this.errors.phone = 'Please enter a valid phone number';
+      // The field is masked to a 10-digit US number, so require all 10 digits.
+      if (this.customerPhone.replace(/\D/g, '').length !== 10) {
+        this.errors.phone = 'Please enter a 10-digit phone number';
         isValid = false;
       }
     }
@@ -357,6 +313,10 @@ export class BookingForm extends LitElement {
     }
 
     this.requestUpdate();
+    if (!isValid) {
+      const firstInvalid = this.errors.name ? 'name' : this.errors.phone ? 'phone' : 'email';
+      this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('#' + firstInvalid)?.focus());
+    }
     return isValid;
   }
 
@@ -551,6 +511,7 @@ export class BookingForm extends LitElement {
     this.retryErrorMessage = errorMessage;
     this.showRetryDialog = true;
     this.isSubmitting = false;
+    this.updateComplete.then(() => (this.renderRoot.querySelector('.cancel-button') as HTMLElement | null)?.focus());
   }
 
   private handleRetryConfirm() {
@@ -721,25 +682,25 @@ export class BookingForm extends LitElement {
     return html`
       <!-- Appointment Summary -->
       <div class="appointment-summary">
-        <h4>${this.formatAppointmentDate(this.selectedTimestamp)}</h4>
-        <div class="appointment-time">
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M16.2,16.2L11,13V7H12.5V12.2L17,14.7L16.2,16.2Z" />
-          </svg>
-          <span>${new Date(this.selectedTimestamp).toLocaleTimeString('en-US', { 
-            hour: 'numeric', 
-            minute: '2-digit', 
-            hour12: true 
-          })}</span>
+        <div class="summary-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19,4H18V2H16V4H8V2H6V4H5A2,2 0 0,0 3,6V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V6A2,2 0 0,0 19,4M19,20H5V10H19V20M19,8H5V6H19V8Z"/></svg>
         </div>
-        <button class="change-button" @click=${this.handleChangeAppointment}>
+        <div class="summary-text">
+          <h4>${this.formatAppointmentDate(this.selectedTimestamp)}</h4>
+          <div class="appointment-time">${new Date(this.selectedTimestamp).toLocaleTimeString('en-US', {
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true
+          })}</div>
+        </div>
+        <button type="button" class="change-button" @click=${this.handleChangeAppointment}>
           Change
         </button>
       </div>
 
       <!-- Error Display -->
       ${this.submitError ? html`
-        <div class="submit-error">
+        <div class="submit-error" role="alert">
           <div class="submit-error-message">Booking Failed</div>
           <div class="submit-error-details">
             ${this.submitError}
@@ -750,7 +711,7 @@ export class BookingForm extends LitElement {
       ` : ''}
 
       <!-- Customer Details Form -->
-      <form @submit=${this.handleSubmit}>
+      <form novalidate @submit=${this.handleSubmit}>
         <div class="form-section">
           <h4>Enter Details</h4>
           
@@ -763,16 +724,17 @@ export class BookingForm extends LitElement {
               autocomplete="name"
               aria-required="true"
               aria-invalid=${this.errors.name ? 'true' : 'false'}
+              aria-describedby=${this.errors.name ? 'name-error' : ''}
               .value=${this.customerName}
               @input=${(e: Event) => {
                 this.customerName = (e.target as HTMLInputElement).value;
                 if (this.errors.name) delete this.errors.name;
                 if (this.submitError) this.clearError();
               }}
-              placeholder="Enter your name"
+              placeholder="Full name"
               ?disabled=${this.isSubmitting}
             />
-            ${this.errors.name ? html`<div class="error-message" role="alert">${this.errors.name}</div>` : ''}
+            ${this.errors.name ? html`<div class="error-message" id="name-error" role="alert"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,17H11V15H13V17M13,13H11V7H13V13Z"/></svg>${this.errors.name}</div>` : ''}
           </div>
 
           <div class="form-group ${this.errors.phone ? 'error' : ''}">
@@ -785,6 +747,7 @@ export class BookingForm extends LitElement {
               inputmode="tel"
               aria-required="true"
               aria-invalid=${this.errors.phone ? 'true' : 'false'}
+              aria-describedby=${this.errors.phone ? 'phone-error' : ''}
               .value=${this.customerPhone}
               @input=${(e: Event) => {
                 this.handlePhoneInput(e);
@@ -795,7 +758,7 @@ export class BookingForm extends LitElement {
               maxlength="14"
               ?disabled=${this.isSubmitting}
             />
-            ${this.errors.phone ? html`<div class="error-message" role="alert">${this.errors.phone}</div>` : ''}
+            ${this.errors.phone ? html`<div class="error-message" id="phone-error" role="alert"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,17H11V15H13V17M13,13H11V7H13V13Z"/></svg>${this.errors.phone}</div>` : ''}
           </div>
 
           <div class="form-group ${this.errors.email ? 'error' : ''}">
@@ -807,26 +770,27 @@ export class BookingForm extends LitElement {
               autocomplete="email"
               aria-required="true"
               aria-invalid=${this.errors.email ? 'true' : 'false'}
+              aria-describedby=${this.errors.email ? 'email-error' : ''}
               .value=${this.customerEmail}
               @input=${(e: Event) => {
                 this.customerEmail = (e.target as HTMLInputElement).value;
                 if (this.errors.email) delete this.errors.email;
                 if (this.submitError) this.clearError();
               }}
-              placeholder="Enter your email address"
+              placeholder="you@example.com"
               ?disabled=${this.isSubmitting}
             />
-            ${this.errors.email ? html`<div class="error-message" role="alert">${this.errors.email}</div>` : ''}
+            ${this.errors.email ? html`<div class="error-message" id="email-error" role="alert"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,17H11V15H13V17M13,13H11V7H13V13Z"/></svg>${this.errors.email}</div>` : ''}
           </div>
 
           <div class="notes-section">
             ${!this.showNotes ? html`
               <button type="button" class="add-notes-button" @click=${this.toggleNotes}>
-                Add Notes
+                + Add a note
               </button>
             ` : html`
               <div class="form-group notes-textarea">
-                <label for="notes">Notes (Optional)</label>
+                <label for="notes">Notes <span class="optional">(optional)</span></label>
                 <textarea
                   id="notes"
                   .value=${this.notes}
@@ -834,7 +798,7 @@ export class BookingForm extends LitElement {
                     this.notes = (e.target as HTMLTextAreaElement).value;
                     if (this.submitError) this.clearError();
                   }}
-                  placeholder="Any special requests or notes..."
+                  placeholder="Anything we should know before your visit?"
                   maxlength=${NOTES_MAX_LENGTH}
                   aria-describedby="notes-count"
                   ?disabled=${this.isSubmitting}
@@ -849,14 +813,14 @@ export class BookingForm extends LitElement {
 
         <button type="submit" class="submit-button" ?disabled=${this.isSubmitting}>
           ${this.isSubmitting ? html`<span class="loading-spinner"></span>` : ''}
-          ${this.isSubmitting ? 'Confirming Booking...' : 'Confirm Booking'}
+          ${this.isSubmitting ? 'Confirming…' : 'Confirm booking'}
         </button>
       </form>
 
       <!-- Retry Dialog -->
       ${this.showRetryDialog ? html`
-        <div class="overlay">
-          <div class="retry-dialog">
+        <div class="overlay" @click=${(e: Event) => { if (e.target === e.currentTarget) this.handleRetryCancel(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Escape') this.handleRetryCancel(); }}>
+          <div class="retry-dialog" role="dialog" aria-modal="true" aria-label="Booking failed">
             <error-display
               title="Booking Failed"
               .message=${this.retryErrorMessage}
@@ -865,13 +829,9 @@ export class BookingForm extends LitElement {
               retryButtonText="Try Again"
               @retry=${this.handleRetryConfirm}>
             </error-display>
-            <div style="margin-top: 16px; text-align: center;">
-              <button 
-                style="padding: 8px 16px; border: 1px solid #ddd; background: white; border-radius: 4px; cursor: pointer;"
-                @click=${this.handleRetryCancel}>
-                Cancel
-              </button>
-            </div>
+            <button type="button" class="cancel-button" @click=${this.handleRetryCancel}>
+              Cancel
+            </button>
           </div>
         </div>
       ` : ''}

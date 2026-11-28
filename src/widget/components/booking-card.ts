@@ -34,6 +34,7 @@ export class BookingCard extends LitElement {
   @state() retryCount = 0;
   @state() maxRetries = 3;
   @state() isRetrying = false;
+  @state() weekLoading = false; // availability is being fetched after a week change
 
   static styles = css`
     :host {
@@ -44,9 +45,19 @@ export class BookingCard extends LitElement {
       --booking-muted: #667085;
       --booking-border: #e4e7ec;
       --booking-surface: #ffffff;
+      --booking-primary-soft: color-mix(in srgb, var(--booking-primary) 9%, #ffffff);
+      --booking-on-primary: #ffffff;
+      --booking-surface-alt: #f6f7f9;
+      --booking-danger: #b42318;
+      --booking-danger-bg: #fef3f2;
+      --booking-danger-border: #fecdca;
+      --booking-success: #067647;
       --booking-radius: 14px;
       display: block;
       color: var(--booking-text);
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.45;
+      -webkit-text-size-adjust: 100%;
     }
     .card {
       border: 1px solid var(--booking-border);
@@ -54,7 +65,8 @@ export class BookingCard extends LitElement {
       padding: 24px;
       background: var(--booking-surface);
       margin: 0 auto;
-      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      box-sizing: border-box;
+      max-width: 100%;
       box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.06);
     }
     @media (max-width: 480px) {
@@ -62,75 +74,23 @@ export class BookingCard extends LitElement {
     }
     hr {
       border: none;
-      border-top: 1px solid #eee;
-      margin: 24px 0;
+      border-top: 1px solid var(--booking-border);
+      margin: 20px 0;
     }
     
-    /* Loading screen styles */
-    .loading {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 48px 24px;
-      text-align: center;
-      min-height: 200px;
-    }
-    
-    .loading-spinner {
-      width: 40px;
-      height: 40px;
-      border: 3px solid #f0f0f0;
-      border-top: 3px solid var(--booking-primary);
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-      margin-bottom: 16px;
-    }
-    
-    @keyframes spin {
-      0% { transform: rotate(0deg); }
-      100% { transform: rotate(360deg); }
-    }
-    
-    .loading-text {
-      color: #666;
-      font-size: 1rem;
-      font-weight: 500;
-      margin-bottom: 8px;
-    }
-    
-    .loading-subtext {
-      color: #888;
-      font-size: 0.9rem;
-      line-height: 1.4;
-    }
-    
-    /* Skeleton loading for content areas */
-    .skeleton {
-      background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
-      background-size: 200% 100%;
-      animation: shimmer 1.5s infinite;
-      border-radius: 8px;
-    }
-    
-    @keyframes shimmer {
-      0% { background-position: -200% 0; }
-      100% { background-position: 200% 0; }
-    }
-    
-    .skeleton-service {
-      height: 80px;
-      margin-bottom: 24px;
-    }
-    
-    .skeleton-calendar {
-      height: 120px;
-      margin-bottom: 16px;
-    }
-    
-    .skeleton-times {
-      height: 100px;
-    }
+    /* Loading skeleton: mirrors the real layout so nothing jumps when data arrives. */
+    .skeleton { display: block; border-radius: 8px; background: linear-gradient(90deg, #eef0f3 25%, #e2e5ea 50%, #eef0f3 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite linear; }
+    .sk-head { display: flex; gap: 16px; align-items: center; }
+    .sk-avatar { width: 56px; height: 56px; border-radius: 12px; flex-shrink: 0; }
+    .sk-lines { flex: 1; display: grid; gap: 8px; }
+    .sk-line { height: 14px; }
+    .sk-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 18px 0; }
+    .sk-day { height: 58px; }
+    .sk-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+    .sk-slot { height: 44px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
   `;
 
   connectedCallback() {
@@ -435,12 +395,25 @@ export class BookingCard extends LitElement {
     this.selectedTimestamp = e.detail.timestamp;
     this.selectedStaffIds = e.detail.staffIds || []; // Store selected staff
     this.showBookingForm = true;
+    this.bringIntoView();
+  }
+
+  /** After a step change, make sure the top of the card is visible (the previous step may have scrolled far down). */
+  private bringIntoView() {
+    this.updateComplete.then(() => {
+      const top = this.getBoundingClientRect().top;
+      if (top < 0 || top > window.innerHeight * 0.5) {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        this.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      }
+    });
   }
 
   // Update method to clear timestamp
   handleChangeAppointment() {
     this.showBookingForm = false;
     this.selectedTimestamp = '';
+    this.bringIntoView();
   }
 
   // Add the missing booking confirmed handler
@@ -454,6 +427,7 @@ export class BookingCard extends LitElement {
     // Show confirmation screen
     this.showBookingForm = false;
     this.showConfirmation = true;
+    this.bringIntoView();
   }
 
   // Handle when user clicks "Done" on confirmation screen
@@ -467,6 +441,7 @@ export class BookingCard extends LitElement {
     
     // Optionally refresh availability
     this.fetchAvailability();
+    this.bringIntoView();
   }
 
   private handleRetry() {
@@ -548,15 +523,17 @@ export class BookingCard extends LitElement {
 
     if (this.loading || this.isRetrying) {
       return html`
-        <div class="card">
-          <div class="loading">
-            <div class="loading-spinner"></div>
-            <div class="loading-text">
-              ${this.isRetrying ? `Retrying... (${this.retryCount}/${this.maxRetries})` : 'Loading booking options'}
-            </div>
-            <div class="loading-subtext">
-              ${this.isRetrying ? 'Please wait while we try to reconnect...' : 'Please wait while we fetch available appointments...'}
-            </div>
+        <div class="card" role="status" aria-live="polite" aria-busy="true">
+          <span class="visually-hidden">${this.isRetrying ? `Retrying… (${this.retryCount}/${this.maxRetries})` : 'Loading available appointments…'}</span>
+          <div class="sk-head" aria-hidden="true">
+            <span class="skeleton sk-avatar"></span>
+            <div class="sk-lines"><span class="skeleton sk-line" style="width:45%"></span><span class="skeleton sk-line" style="width:85%"></span><span class="skeleton sk-line" style="width:30%"></span></div>
+          </div>
+          <hr />
+          <div aria-hidden="true">
+            <span class="skeleton sk-line" style="width:40%; height:18px"></span>
+            <div class="sk-days">${[0,1,2,3,4,5,6].map(() => html`<span class="skeleton sk-day"></span>`)}</div>
+            <div class="sk-slots">${[0,1,2,3,4,5].map(() => html`<span class="skeleton sk-slot"></span>`)}</div>
           </div>
         </div>
       `;
@@ -582,17 +559,24 @@ export class BookingCard extends LitElement {
             .slotDuration=${parseISODuration(this.selectedService?.defaultDuration || 'PT15M').value}
             .selectedDate=${this.selectedDate}
             .currentWeekStart=${this.currentWeekStart}
+            .loading=${this.weekLoading}
             .maximumAdvanceDate=${this.getMaximumAdvanceDate()}
             .minimumLeadTime=${this.selectedService?.schedulingPolicy?.minimumLeadTime || ''}
             @date-selected=${(e: CustomEvent) => { 
               this.selectedDate = e.detail.date; 
             }}
-            @week-changed=${(e: CustomEvent) => {
+            @week-changed=${async (e: CustomEvent) => {
               this.currentWeekStart = new Date(e.detail.weekStart);
-              this.fetchAvailability(e.detail.weekStart, e.detail.weekEnd);
+              this.weekLoading = true;
+              try {
+                await this.fetchAvailability(e.detail.weekStart, e.detail.weekEnd);
+              } finally {
+                this.weekLoading = false;
+              }
             }}>
           </booking-date-picker>
           <booking-time-picker
+            .loading=${this.weekLoading}
             .availability=${this.availability}
             .businessHours=${this.business?.businessHours || []}
             .timeZone=${this.business?.bookingPageSettings?.businessTimeZone || ''}

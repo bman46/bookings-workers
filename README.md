@@ -246,3 +246,17 @@ BookingsAppointment.ReadWrite.All
 
 ### Confirmation Screen
 <img src="docs/images/confirmation.png" alt="Booking confirmation" width="300" />
+
+## UI tests
+
+`test/ui` drives the built widget in a real browser against a small mock of the API (no Microsoft credentials needed). It needs [Playwright](https://playwright.dev) with Chromium installed.
+
+```bash
+NODE_ENV=development npx rollup -c
+cp test/ui/page.html dist/test.html
+node test/ui/mock-server.mjs 8799 &
+node test/ui/states.mjs      # behaviour checks at 320/375/768/1280px, iPhone 13 and Pixel 7 emulation
+node test/ui/shots.mjs shots # screenshots of every step at several widths
+```
+
+The widget can be themed from the host page with CSS variables on `booking-card`, e.g. `--booking-primary`, `--booking-primary-hover`, `--booking-radius`.
