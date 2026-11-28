@@ -51,7 +51,9 @@ export class BookingDatePicker extends LitElement {
       outline: 2px solid var(--booking-primary, #1769ff);
       outline-offset: 2px;
     }
-    /* Seven equal columns: the whole week is always visible, no sideways scrolling. */
+    /* Swipe area: vertical page scroll stays native, horizontal drags change the week. */
+    .swipe-area { touch-action: pan-y; overscroll-behavior-x: contain; }
+    /* Seven equal columns: the whole week is always visible. */
     .days {
       display: grid;
       grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -118,6 +120,49 @@ export class BookingDatePicker extends LitElement {
       bubbles: true, 
       composed: true 
     }));
+  }
+
+  private swipeStartX = 0;
+  private swipeStartY = 0;
+  private swipeTracking = false;
+  private wheelAccum = 0;
+  private wheelLockUntil = 0;
+
+  private onTouchStart(e: TouchEvent) {
+    if (e.touches.length !== 1) { this.swipeTracking = false; return; }
+    this.swipeStartX = e.touches[0].clientX;
+    this.swipeStartY = e.touches[0].clientY;
+    this.swipeTracking = true;
+  }
+
+  private onTouchEnd(e: TouchEvent) {
+    if (!this.swipeTracking) return;
+    this.swipeTracking = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - this.swipeStartX;
+    const dy = t.clientY - this.swipeStartY;
+    // Require a mostly-horizontal, deliberate swipe.
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    this.swipeWeek(dx < 0 ? 'next' : 'prev');
+  }
+
+  private onWheel(e: WheelEvent) {
+    // Trackpad / shift-wheel horizontal scrolling.
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now < this.wheelLockUntil) return;
+    this.wheelAccum += e.deltaX;
+    if (Math.abs(this.wheelAccum) < 50) return;
+    const dir = this.wheelAccum > 0 ? 'next' : 'prev';
+    this.wheelAccum = 0;
+    this.wheelLockUntil = now + 500;
+    this.swipeWeek(dir);
+  }
+
+  private swipeWeek(direction: 'prev' | 'next') {
+    if (this.loading) return;
+    this.navigateWeek(direction);
   }
 
   navigateWeek(direction: 'prev' | 'next') {
@@ -253,6 +298,11 @@ export class BookingDatePicker extends LitElement {
           </button>
         </div>
       </div>
+      <div class="swipe-area"
+        @touchstart=${(e: TouchEvent) => this.onTouchStart(e)}
+        @touchend=${(e: TouchEvent) => this.onTouchEnd(e)}
+        @touchcancel=${() => { this.swipeTracking = false; }}
+        @wheel=${{ handleEvent: (e: WheelEvent) => this.onWheel(e), passive: false }}>
       ${keyed(this.currentWeekStart.getTime(), html`
       <div class="days enter ${this.loading ? 'loading' : ''}" role="group" aria-label="Choose a day" aria-busy=${this.loading ? 'true' : 'false'}>
         ${weekDays.map(day => html`
@@ -268,6 +318,7 @@ export class BookingDatePicker extends LitElement {
           </button>
         `)}
       </div>`)}
+      </div>
     `;
   }
 }
