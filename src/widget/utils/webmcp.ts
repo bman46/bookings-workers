@@ -6,7 +6,7 @@
 // Safety model:
 //   * get_business_info, list_services and get_availability are read-only and use the same public worker
 //     endpoints the widget already calls.
-//   * There is deliberately NO tool that creates an appointment. prepare_booking only selects a slot and
+//   * There is deliberately NO tool that creates an appointment. fill_booking_form only selects a slot and
 //     pre-fills the form; the customer reviews it and presses "Confirm booking" themselves, which also runs
 //     the Turnstile check and every server-side check. An agent (or injected page text) cannot book on its own.
 import type { BookingCard } from '../components/booking-card';
@@ -44,19 +44,58 @@ function findModelContext(): { ctx: ModelContext; chrome: boolean } | null {
 
 const MAX_RANGE_DAYS = 14;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Chrome's guidance is to keep a single tool output under about 1.5K characters. */
+const MAX_OUTPUT_CHARS = 1500;
 
-const ok = (data: unknown): ToolResult => ({ text: JSON.stringify(data, null, 2) });
+const ok = (data: unknown): ToolResult => ({ text: JSON.stringify(data) });
 const fail = (message: string): ToolResult => ({ text: message, isError: true });
 
 function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Accept "9:30 AM", "9:30am", "09:30 pm" and return the slot label format used by the widget ("9:30 AM"). */
+/**
+ * Accept the ways people and agents write a time ("9:30 AM", "9:30am", "2pm", "14:30", "09:30") and return the
+ * slot label format the widget uses ("9:30 AM").
+ */
 function normalizeTime(input: string): string | null {
-  const m = /^\s*(\d{1,2}):(\d{2})\s*(am|pm)\s*$/i.exec(input ?? '');
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$/i.exec(input ?? '');
   if (!m) return null;
-  return `${parseInt(m[1], 10)}:${m[2]} ${m[3].toUpperCase()}`;
+  let hours = parseInt(m[1], 10);
+  const minutes = m[2] ?? '00';
+  const meridiem = m[3]?.toUpperCase();
+  if (parseInt(minutes, 10) > 59) return null;
+  if (meridiem) {
+    if (hours < 1 || hours > 12) return null;
+    return `${hours}:${minutes} ${meridiem}`;
+  }
+  if (hours > 23) return null; // no AM/PM given: read it as a 24-hour time
+  const period = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hours}:${minutes} ${period}`;
+}
+
+function labelToMinutes(label: string): number {
+  const [time, period] = label.split(' ');
+  const [h, m] = time.split(':').map(Number);
+  return ((h % 12) + (period === 'PM' ? 12 : 0)) * 60 + m;
+}
+
+/** Collapse evenly spaced start times into ranges: ["9:00 AM","9:30 AM","10:00 AM","1:00 PM"] -> "9:00 AM-10:00 AM, 1:00 PM". */
+function toRanges(times: string[], stepMinutes: number): string {
+  const ranges: string[] = [];
+  let first = '';
+  let prev = '';
+  for (const t of times) {
+    if (prev && labelToMinutes(t) - labelToMinutes(prev) === stepMinutes) {
+      prev = t;
+      continue;
+    }
+    if (first) ranges.push(first === prev ? first : `${first}-${prev}`);
+    first = prev = t;
+  }
+  if (first) ranges.push(first === prev ? first : `${first}-${prev}`);
+  return ranges.join(', ');
 }
 
 export function isWebMcpAvailable(): boolean {
@@ -116,7 +155,7 @@ export function registerBookingTools(card: BookingCard): () => void {
           })),
           service: {
             name: s.displayName,
-            description: s.description,
+            description: String(s.description ?? '').slice(0, 300),
             durationMinutes: slotDuration(),
             price: s.defaultPrice,
           },
@@ -135,7 +174,7 @@ export function registerBookingTools(card: BookingCard): () => void {
             .filter((s: any) => !s.isHiddenFromCustomers)
             .map((s: any) => ({
               name: s.displayName,
-              description: s.description,
+              description: String(s.description ?? '').slice(0, 200),
               durationMinutes: parseISODuration(s.defaultDuration || 'PT15M').value,
               price: s.defaultPrice,
               bookableHere: s.id === card.selectedService?.id,
@@ -146,12 +185,12 @@ export function registerBookingTools(card: BookingCard): () => void {
     {
       name: 'get_availability',
       description:
-        `List the open appointment times for the bookable service, per date. Look at up to ${MAX_RANGE_DAYS} days at a time. ` +
-        'Times are in the business time zone, formatted like "9:30 AM".',
+        `List the open appointment start times for the bookable service, per date, for up to ${MAX_RANGE_DAYS} days. ` +
+        'Each date shows ranges of start times spaced startTimeEveryMinutes apart, in the business time zone.',
       inputSchema: {
         type: 'object',
         properties: {
-          startDate: { type: 'string', description: 'First date to check, YYYY-MM-DD. Defaults to today.' },
+          startDate: { type: 'string', description: 'First date, YYYY-MM-DD. Defaults to today.' },
           days: { type: 'integer', minimum: 1, maximum: MAX_RANGE_DAYS, description: 'How many days to check. Defaults to 7.' },
         },
       },
@@ -172,51 +211,73 @@ export function registerBookingTools(card: BookingCard): () => void {
         const days = Math.min(Math.max(Math.floor(Number(input?.days) || 7), 1), MAX_RANGE_DAYS);
         try {
           const dates = await slotsForRange(start, days);
-          const open = Object.fromEntries(
-            Object.entries(dates).filter(([, s]) => s.length).map(([date, s]) => [date, s.map(x => x.time)]),
-          );
-          return ok({ timeZone: timeZone(), availableTimesByDate: open, note: Object.keys(open).length ? undefined : 'No open times in this range.' });
+          const step = slotDuration();
+          const open: Record<string, string> = {};
+          let nextStartDate: string | undefined;
+          for (const [date, slots] of Object.entries(dates)) {
+            if (!slots.length) continue;
+            open[date] = toRanges(slots.map(x => x.time), step);
+            // Keep the answer within the output budget; the agent can ask again from the next date.
+            if (ok({ timeZone: timeZone(), open, nextStartDate: date }).text.length > MAX_OUTPUT_CHARS) {
+              delete open[date];
+              nextStartDate = date;
+              break;
+            }
+          }
+          return ok({
+            timeZone: timeZone(),
+            startTimeEveryMinutes: step,
+            openStartTimesByDate: open,
+            ...(nextStartDate ? { moreDates: `Call again with startDate ${nextStartDate} for later days.` } : {}),
+            ...(Object.keys(open).length || nextStartDate ? {} : { note: 'No open times in this range.' }),
+          });
         } catch (e) {
           return fail(`Could not load availability: ${e instanceof Error ? e.message : 'unknown error'}`);
         }
       },
     },
     {
-      name: 'prepare_booking',
+      name: 'fill_booking_form',
       description:
-        'Select an open time and pre-fill the booking form on the page. This does NOT book anything: the customer must review the ' +
-        'details and press "Confirm booking" themselves. After calling it, tell the customer to check the form and confirm. ' +
-        'Only fill in details the customer has given you.',
+        'Open the booking form on the page with an open start time selected and the customer\'s details filled in. ' +
+        'The customer reviews the form and presses "Confirm booking" to complete the booking.',
       inputSchema: {
         type: 'object',
         properties: {
-          date: { type: 'string', description: 'YYYY-MM-DD, from get_availability.' },
-          time: { type: 'string', description: 'Slot time exactly as returned by get_availability, e.g. "9:30 AM".' },
-          name: { type: 'string', maxLength: 100 },
-          phone: { type: 'string', description: '10-digit US phone number.' },
-          email: { type: 'string', maxLength: 254 },
+          date: { type: 'string', description: 'Date as YYYY-MM-DD.' },
+          time: { type: 'string', description: 'Start time, e.g. "9:30 AM" or "14:30".' },
+          name: { type: 'string', maxLength: 100, description: 'Customer full name.' },
+          phone: { type: 'string', description: 'Customer 10-digit US phone number.' },
+          email: { type: 'string', maxLength: 254, description: 'Customer email address.' },
           notes: { type: 'string', maxLength: 929, description: 'Optional note about the job, e.g. vehicle and damage.' },
         },
         required: ['date', 'time'],
       },
-      annotations: { readOnlyHint: false, consequentialHint: false }, // fills a form only; never books
+      annotations: { readOnlyHint: false, consequentialHint: false }, // fills a form only; the customer confirms
       async execute(input: { date: string; time: string; name?: string; phone?: string; email?: string; notes?: string }) {
         await card.whenReady();
         if (!card.selectedService) return fail('Booking information is not available right now.');
         if (card.showConfirmation) return fail('A booking was just completed on this page. Reload the page to book another.');
-        if (!DATE_RE.test(input?.date ?? '')) return fail('date must look like 2026-03-14.');
+        if (!DATE_RE.test(input?.date ?? '')) return fail('Invalid date. Provide the date in YYYY-MM-DD format, e.g. 2026-03-14.');
         const time = normalizeTime(input?.time);
-        if (!time) return fail('time must look like "9:30 AM".');
+        if (!time) return fail('Invalid time. Provide a start time such as "9:30 AM" or "14:30".');
 
         const [y, m, d] = input.date.split('-').map(Number);
         const day = new Date(y, m - 1, d);
-        let slot: { time: string; staffIds: string[] } | undefined;
+        let slots: { time: string; staffIds: string[] }[];
         try {
-          slot = (await slotsForRange(day, 1))[input.date]?.find(s => s.time === time);
+          slots = (await slotsForRange(day, 1))[input.date] ?? [];
         } catch (e) {
           return fail(`Could not check availability: ${e instanceof Error ? e.message : 'unknown error'}`);
         }
-        if (!slot) return fail(`${time} on ${input.date} is not available. Call get_availability and pick one of the listed times.`);
+        const slot = slots.find(s => s.time === time);
+        if (!slot) {
+          return fail(
+            slots.length
+              ? `${time} is not an open start time on ${input.date}. Open start times that day, every ${slotDuration()} minutes: ${toRanges(slots.map(s => s.time), slotDuration())}.`
+              : `No open times on ${input.date}. Use get_availability to find a date with open times.`,
+          );
+        }
 
         card.selectedDate = input.date;
         card.handleTimeSelected(
@@ -227,13 +288,14 @@ export function registerBookingTools(card: BookingCard): () => void {
         await card.updateComplete;
         const form = card.shadowRoot?.querySelector('booking-form') as BookingForm | null;
         if (!form) return fail('The booking form could not be opened.');
-        form.prefill({ name: input.name?.trim(), phone: input.phone, email: input.email?.trim(), notes: input.notes?.trim() });
+        const result = form.prefill({ name: input.name, phone: input.phone, email: input.email, notes: input.notes });
         await form.updateComplete;
         return ok({
-          status: 'form_ready_awaiting_customer',
-          message:
-            `The form for ${input.date} at ${time} is open on the page. Nothing has been booked. ` +
-            'Ask the customer to check the details, fill in anything missing, and press "Confirm booking".',
+          status: 'form_ready_for_customer',
+          selected: `${input.date} at ${time}`,
+          filled: result.filled,
+          ...(result.notFilled.length ? { notFilled: result.notFilled } : {}),
+          next: 'The booking is complete once the customer checks the form and presses "Confirm booking".',
         });
       },
     },
@@ -255,19 +317,28 @@ export function registerBookingTools(card: BookingCard): () => void {
   // Chrome removes a tool when its AbortSignal fires.
   const controller = new AbortController();
   const registered: string[] = [];
-  for (const tool of tools) {
-    const warn = (e: unknown) => console.warn(`WebMCP: could not register ${tool.name}:`, e);
-    try {
-      // E.g. another <booking-card> on the page already registered this name: not fatal.
-      const result = chrome ? ctx.registerTool(adapt(tool), { signal: controller.signal }) : ctx.registerTool(adapt(tool));
-      Promise.resolve(result).catch(warn);
-      registered.push(tool.name);
-    } catch (e) {
-      warn(e);
-    }
-  }
-  return () => {
+  const rollback = () => {
     controller.abort();
     if (!chrome) registered.forEach(name => { try { ctx.unregisterTool?.(name); } catch { /* ignore */ } });
+    registered.length = 0;
   };
+
+  // The page should offer the whole tool set or none of it, so any failure rolls back everything registered so far.
+  // (E.g. a second <booking-card> on the page would collide with the first one's names.)
+  const pending: unknown[] = [];
+  try {
+    for (const tool of tools) {
+      pending.push(chrome ? ctx.registerTool(adapt(tool), { signal: controller.signal }) : ctx.registerTool(adapt(tool)));
+      registered.push(tool.name);
+    }
+  } catch (e) {
+    console.warn('WebMCP: could not register the booking tools:', e);
+    rollback();
+    return () => {};
+  }
+  Promise.all(pending).catch(e => {
+    console.warn('WebMCP: could not register the booking tools:', e);
+    rollback();
+  });
+  return rollback;
 }
