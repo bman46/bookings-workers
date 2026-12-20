@@ -77,7 +77,7 @@ In browsers that support [WebMCP](https://developer.chrome.com/docs/ai/webmcp) (
 | `get_business_info` | Name, time zone, opening hours and the service being booked. Read-only. |
 | `list_services` | The business's services; the one this widget books is marked `bookableHere`. Read-only. |
 | `get_availability` | Open times per date (up to 14 days per call). Read-only. |
-| `prepare_booking` | Selects an open time and pre-fills the form. **Does not book.** |
+| `fill_booking_form` | Opens the form with an open time selected and the customer's details filled in. **Does not book.** Anything the customer already typed is kept. |
 
 There is deliberately no tool that creates an appointment. The customer reviews the pre-filled form and presses **Confirm booking** themselves, so the Turnstile check and all server-side checks always apply, and an agent (or injected page text) cannot book on its own.
 

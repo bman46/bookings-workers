@@ -333,15 +333,41 @@ export class BookingForm extends LitElement {
     return token;
   }
 
-  /** Pre-fill the form (used by the WebMCP prepare_booking tool). Never submits: the customer reviews and confirms. */
+  /**
+   * Pre-fill the form (used by the WebMCP fill_booking_form tool). Never submits: the customer reviews and confirms.
+   * Anything the customer has already typed is kept, and values that would fail validation are reported, not entered.
+   */
   prefill(values: { name?: string; phone?: string; email?: string; notes?: string }) {
-    if (values.name) this.customerName = values.name.slice(0, 100);
-    if (values.phone) this.customerPhone = this.formatPhoneNumber(values.phone.replace(/\D/g, '').slice(0, 10));
-    if (values.email) this.customerEmail = values.email.slice(0, 254);
-    if (values.notes) {
-      this.notes = values.notes.slice(0, NOTES_MAX_LENGTH);
-      this.showNotes = true;
+    const filled: string[] = [];
+    const notFilled: { field: string; reason: string }[] = [];
+    const skip = (field: string, reason: string) => notFilled.push({ field, reason });
+
+    const name = values.name?.trim();
+    if (name) {
+      if (this.customerName.trim()) skip('name', 'the customer already entered it');
+      else { this.customerName = name.slice(0, 100); filled.push('name'); }
     }
+
+    if (values.phone) {
+      const digits = values.phone.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+      if (this.customerPhone.trim()) skip('phone', 'the customer already entered it');
+      else if (digits.length !== 10) skip('phone', 'needs 10 digits');
+      else { this.customerPhone = this.formatPhoneNumber(digits); filled.push('phone'); }
+    }
+
+    const email = values.email?.trim();
+    if (email) {
+      if (this.customerEmail.trim()) skip('email', 'the customer already entered it');
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) skip('email', 'not a valid email address');
+      else { this.customerEmail = email.slice(0, 254); filled.push('email'); }
+    }
+
+    const notes = values.notes?.trim();
+    if (notes) {
+      if (this.notes.trim()) skip('notes', 'the customer already entered it');
+      else { this.notes = notes.slice(0, NOTES_MAX_LENGTH); this.showNotes = true; filled.push('notes'); }
+    }
+    return { filled, notFilled };
   }
 
   private validateForm(): boolean {
