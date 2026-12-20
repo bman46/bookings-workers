@@ -2,7 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
 import './booking-time-slot';
-import { getBookableSlots } from '../utils/slots';
+import { getBookableSlots, slotToDate } from '../utils/slots';
 import { getCustomerTimeZone, toIanaTimeZone } from '../utils/timezone';
 
 export class BookingTimePicker extends LitElement {
@@ -63,35 +63,7 @@ export class BookingTimePicker extends LitElement {
   `;
 
   private createSelectedDateTime(dateStr: string, timeStr: string): Date {
-    // Parse the date (YYYY-MM-DD format)
-    const [year, month, day] = dateStr.split('-').map(Number);
-    
-    // Parse the time (e.g., "9:30 AM" format)
-    const isPM = timeStr.includes('PM');
-    const isAM = timeStr.includes('AM');
-    const [timeOnly] = timeStr.split(' ');
-    const [hoursStr, minutesStr] = timeOnly.split(':');
-    let hours = parseInt(hoursStr, 10);
-    const minutes = parseInt(minutesStr, 10);
-    
-    // Convert to 24-hour format
-    if (isPM && hours !== 12) {
-      hours += 12;
-    } else if (isAM && hours === 12) {
-      hours = 0;
-    }
-    
-    // Create the date object (month is 0-indexed in JavaScript Date)
-    const date = new Date(year, month - 1, day, hours, minutes, 0, 0);
-    
-    // Validate the date
-    if (isNaN(date.getTime())) {
-      console.error('Invalid date created:', date);
-      // Fallback to current date
-      return new Date();
-    }
-    
-    return date;
+    return slotToDate(dateStr, timeStr);
   }
 
   handleTimeSelected(event: CustomEvent) {

@@ -3,6 +3,7 @@ import { property, state } from 'lit/decorators.js';
 import './error-display';
 import { parseISODuration } from '../utils/isoDuration';
 import { getCustomerTimeZone, toIanaTimeZone } from '../utils/timezone';
+import { loadTurnstile, type TurnstileApi } from '../utils/turnstile';
 
 // Keep in step with USER_NOTES_LIMIT in src/worker/utils/marketingSource.ts. The worker also enforces it
 // (it appends a source marker to customerNotes and truncates the customer's text to make room).
@@ -17,6 +18,8 @@ export class BookingForm extends LitElement {
   @property({ type: String }) bookingsId = '';
   @property({ type: String }) businessTimeZone = ''; // Add business timezone property
   @property({ type: String }) source = ''; // raw marketing source hint; the worker maps it to a canonical name
+  /** Cloudflare Turnstile site key. When empty, no bot check is shown or sent. */
+  @property({ type: String, attribute: 'turnstile-site-key' }) turnstileSiteKey = '';
 
   @state() customerName = '';
   @state() customerPhone = '';
@@ -30,6 +33,11 @@ export class BookingForm extends LitElement {
   @state() submitError = '';
   @state() showRetryDialog = false;
   @state() retryErrorMessage = '';
+
+  private turnstileToken = '';
+  private turnstileWidgetId: string | undefined;
+  private turnstileApi: TurnstileApi | undefined;
+  private turnstileError = '';
 
   static styles = css`
     :host { display: block; }
@@ -152,6 +160,7 @@ export class BookingForm extends LitElement {
       outline-offset: 2px;
     }
 
+    .turnstile:not(:empty) { margin-bottom: 12px; display: flex; justify-content: center; }
     .submit-button {
       display: flex;
       align-items: center;
@@ -278,6 +287,63 @@ export class BookingForm extends LitElement {
     return appointmentDateOnly.toLocaleDateString('en-US', fullOptions);
   }
 
+  protected updated() {
+    this.mountTurnstile();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.turnstileWidgetId) this.turnstileApi?.remove(this.turnstileWidgetId);
+    this.turnstileWidgetId = undefined;
+  }
+
+  /** Render the Turnstile challenge once the container exists. Interaction-only: usually invisible. */
+  private async mountTurnstile() {
+    if (!this.turnstileSiteKey || this.turnstileWidgetId) return;
+    const container = this.renderRoot.querySelector<HTMLElement>('#turnstile');
+    if (!container) return;
+    this.turnstileWidgetId = 'pending'; // guard against double mounting while the script loads
+    try {
+      this.turnstileApi = await loadTurnstile();
+      this.turnstileWidgetId = this.turnstileApi.render(container, {
+        sitekey: this.turnstileSiteKey,
+        appearance: 'interaction-only',
+        callback: (token: string) => { this.turnstileToken = token; this.turnstileError = ''; },
+        'expired-callback': () => { this.turnstileToken = ''; },
+        'error-callback': () => { this.turnstileToken = ''; this.turnstileError = 'Verification failed. Please reload the page and try again.'; },
+      });
+    } catch (e) {
+      this.turnstileWidgetId = undefined;
+      this.turnstileError = e instanceof Error ? e.message : 'Verification unavailable';
+      this.requestUpdate();
+    }
+  }
+
+  /** Take the current single-use token (waiting briefly if the challenge is still running) and start a fresh challenge. */
+  private async takeTurnstileToken(): Promise<string | undefined> {
+    if (!this.turnstileSiteKey) return undefined;
+    const deadline = Date.now() + 20000;
+    while (!this.turnstileToken && !this.turnstileError && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const token = this.turnstileToken;
+    if (!token) throw Object.assign(new Error(this.turnstileError || 'Verification is not ready yet. Please try again in a moment.'), { noRetry: true });
+    this.turnstileToken = '';
+    if (this.turnstileWidgetId && this.turnstileWidgetId !== 'pending') this.turnstileApi?.reset(this.turnstileWidgetId);
+    return token;
+  }
+
+  /** Pre-fill the form (used by the WebMCP prepare_booking tool). Never submits: the customer reviews and confirms. */
+  prefill(values: { name?: string; phone?: string; email?: string; notes?: string }) {
+    if (values.name) this.customerName = values.name.slice(0, 100);
+    if (values.phone) this.customerPhone = this.formatPhoneNumber(values.phone.replace(/\D/g, '').slice(0, 10));
+    if (values.email) this.customerEmail = values.email.slice(0, 254);
+    if (values.notes) {
+      this.notes = values.notes.slice(0, NOTES_MAX_LENGTH);
+      this.showNotes = true;
+    }
+  }
+
   private validateForm(): boolean {
     this.errors = {};
     let isValid = true;
@@ -320,8 +386,7 @@ export class BookingForm extends LitElement {
     return isValid;
   }
 
-  private async makeApiRequest(url: string, options: RequestInit = {}, context: string): Promise<Response> {
-    const maxRetries = 3;
+  private async makeApiRequest(url: string, options: RequestInit = {}, context: string, maxRetries = 3): Promise<Response> {
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -333,7 +398,10 @@ export class BookingForm extends LitElement {
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+          const err = new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+          // A rejected bot check is final: the token is spent, so the same request can never pass on retry.
+          if (response.status === 403) (err as any).noRetry = true;
+          throw err;
         }
 
         return response;
@@ -342,7 +410,7 @@ export class BookingForm extends LitElement {
         console.error(`${context} attempt ${attempt} failed:`, error);
 
         const errorMessage = lastError.message;
-        if (attempt < maxRetries && !errorMessage.includes('400')) {
+        if (attempt < maxRetries && !errorMessage.includes('400') && !(lastError as any).noRetry) {
           // Don't retry on client errors (400 range)
           await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt) * 1000));
         } else {
@@ -365,6 +433,9 @@ export class BookingForm extends LitElement {
     this.submitError = '';
 
     try {
+      // Bot check: a fresh single-use Turnstile token for every attempt (a no-op when no site key is set).
+      const turnstileToken = await this.takeTurnstileToken();
+
       // Calculate end time based on service duration
       const startDateTime = new Date(this.selectedTimestamp);
       const serviceDuration = this.selectedService?.defaultDuration || 'PT15M';
@@ -436,6 +507,7 @@ export class BookingForm extends LitElement {
         customerNotes: this.notes.trim(),
         serviceNotes: this.notes.trim() ? 'Customer note: ' + this.notes.trim() : '',
         ...(this.source ? { source: this.source } : {}),
+        ...(turnstileToken ? { turnstileToken } : {}),
         customers: [
           {
             name: this.customerName,
@@ -461,7 +533,9 @@ export class BookingForm extends LitElement {
           },
           body: JSON.stringify(appointmentData)
         },
-        'Appointment booking'
+        'Appointment booking',
+        // The token is single-use, so an in-place retry could never pass. Retries go through the dialog, with a new token.
+        this.turnstileSiteKey ? 1 : 3
       );
 
       const result = await response.json();
@@ -497,7 +571,7 @@ export class BookingForm extends LitElement {
       const errorMessage = error instanceof Error ? error.message : 'An unexpected error occurred';
       
       // Check if we can retry
-      if (this.submitRetryCount < this.maxSubmitRetries && !errorMessage.includes('400')) {
+      if (this.submitRetryCount < this.maxSubmitRetries && !errorMessage.includes('400') && !(error as any)?.noRetry) {
         this.showRetryPrompt(errorMessage);
       } else {
         // Show final error message
@@ -811,6 +885,7 @@ export class BookingForm extends LitElement {
           </div>
         </div>
 
+        ${this.turnstileSiteKey ? html`<div id="turnstile" class="turnstile"></div>` : ''}
         <button type="submit" class="submit-button" ?disabled=${this.isSubmitting}>
           ${this.isSubmitting ? html`<span class="loading-spinner"></span>` : ''}
           ${this.isSubmitting ? 'Confirming…' : 'Confirm booking'}

@@ -17,6 +17,33 @@ function formatTime12Hour(time24: string): string {
   return `${hours12}:${minutes.toString().padStart(2, '0')} ${period}`;
 }
 
+/** Turn a 'YYYY-MM-DD' date and a slot label such as '9:30 AM' into a Date (browser-local, as the time picker does). */
+export function slotToDate(dateStr: string, timeStr: string): Date {
+  const [year, month, day] = dateStr.split('-').map(Number);
+
+  const isPM = timeStr.includes('PM');
+  const isAM = timeStr.includes('AM');
+  const [timeOnly] = timeStr.split(' ');
+  const [hoursStr, minutesStr] = timeOnly.split(':');
+  let hours = parseInt(hoursStr, 10);
+  const minutes = parseInt(minutesStr, 10);
+
+  if (isPM && hours !== 12) {
+    hours += 12;
+  } else if (isAM && hours === 12) {
+    hours = 0;
+  }
+
+  const date = new Date(year, month - 1, day, hours, minutes, 0, 0);
+
+  if (isNaN(date.getTime())) {
+    console.error('Invalid date created:', date);
+    return new Date();
+  }
+
+  return date;
+}
+
 export function getBookableSlots(
   availability: any[],
   slotDurationMinutes: number,
