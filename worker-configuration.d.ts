@@ -10,6 +10,7 @@ declare namespace Cloudflare {
 		TENANT_ID: string;
 		CLIENT_ID: string;
 		CLIENT_SECRET: string;
+		TURNSTILE_SECRET_KEY?: string;
 	}
 }
 interface Env extends Cloudflare.Env {

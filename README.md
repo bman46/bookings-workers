@@ -36,6 +36,7 @@ CLIENT_ID=[Application (client) ID]
 CLIENT_SECRET=[Client secret value]
 ALLOWED_ORIGINS=[Domain/subdomain that can use this widget],[another (optional) domain/subdomain that can use this widget]
 SOURCE_MAP=[Optional: JSON of extra marketing source names, see Marketing sources]
+TURNSTILE_SECRET_KEY=[Optional: Turnstile secret, see Spam protection]
 ```
 
 > [!TIP]
@@ -53,6 +54,32 @@ SOURCE_MAP=[Optional: JSON of extra marketing source names, see Marketing source
 ```
 
 For correct display on phones, the page also needs `<meta name="viewport" content="width=device-width, initial-scale=1">`.
+
+## Spam protection (Cloudflare Turnstile)
+
+Booking creates real appointments, so the widget can require a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) check. It is off until you configure it, so existing deployments keep working.
+
+1. In the Cloudflare dashboard, create a Turnstile widget for your site's domain. Note the **site key** and **secret key**.
+2. Give the worker the secret: add `TURNSTILE_SECRET_KEY` as an encrypted variable (or `wrangler secret put TURNSTILE_SECRET_KEY`; in local development put it in `.dev.vars`).
+3. Give the widget the site key: `<booking-card ... turnstile-site-key="0x4AAAA...">`.
+
+How it works: the widget runs Turnstile in "interaction-only" mode (usually invisible) and sends the single-use token with the booking. The worker verifies it with Cloudflare **before** calling Microsoft Graph and answers `403` if it fails. A new token is fetched for every attempt.
+
+> [!IMPORTANT]
+> Setting `TURNSTILE_SECRET_KEY` makes the worker **reject bookings without a valid token**, so set `turnstile-site-key` on every embedded widget at the same time. Without the secret, no check is made. For local testing, Cloudflare's test keys work: site key `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`.
+
+## AI agents (WebMCP)
+
+In browsers that support [WebMCP](https://github.com/webmachinelearning/webmcp) (`navigator.modelContext`), the widget offers these tools to the user's AI agent. Other browsers ignore it. Add `disable-webmcp` to `<booking-card>` to turn it off.
+
+| Tool | Does |
+| --- | --- |
+| `get_business_info` | Name, time zone, opening hours and the service being booked. Read-only. |
+| `list_services` | The business's services; the one this widget books is marked `bookableHere`. Read-only. |
+| `get_availability` | Open times per date (up to 14 days per call). Read-only. |
+| `prepare_booking` | Selects an open time and pre-fills the form. **Does not book.** |
+
+There is deliberately no tool that creates an appointment. The customer reviews the pre-filled form and presses **Confirm booking** themselves, so the Turnstile check and all server-side checks always apply, and an agent (or injected page text) cannot book on its own.
 
 ## Marketing sources
 

@@ -4,11 +4,14 @@ import { type AppContext } from "../types/service";
 import { requestMicrosoftGraphJwt } from "../utils/microsoftAuth";
 import { AppointmentObject } from "../types/appointment";
 import { composeCustomerNotes, resolveSourceName } from "../utils/marketingSource";
+import { isTurnstileEnabled, verifyTurnstile } from "../utils/turnstile";
 
 // The widget may add a raw `source` hint (e.g. from ?source=facebook). It is resolved to a canonical name and
 // written into customerNotes below; it is never forwarded to Microsoft Graph.
 const AppointmentRequest = AppointmentObject.extend({
     source: z.string().max(100).optional(),
+    // Cloudflare Turnstile token from the widget. Verified here (when TURNSTILE_SECRET_KEY is set) and never forwarded.
+    turnstileToken: z.string().max(2048).optional(),
 });
 
 export class AppointmentCreate extends OpenAPIRoute {
@@ -50,6 +53,17 @@ export class AppointmentCreate extends OpenAPIRoute {
                     },
                 },
             },
+            "403": {
+                description: "Turnstile verification failed (only when TURNSTILE_SECRET_KEY is configured)",
+                content: {
+                    "application/json": {
+                        schema: z.object({
+                            success: Bool(),
+                            error: Str(),
+                        }),
+                    },
+                },
+            },
             "404": {
                 description: "bookingBusinesses not found",
                 content: {
@@ -68,7 +82,19 @@ export class AppointmentCreate extends OpenAPIRoute {
         // Get validated data
         const data = await this.getValidatedData<typeof this.schema>();
         const { bookingBusinessesSlug } = data.params;
-        const { source, ...appointmentFields } = data.body;
+        const { source, turnstileToken, ...appointmentFields } = data.body;
+
+        // Bot check first, before any Microsoft Graph call. Off unless TURNSTILE_SECRET_KEY is set.
+        if (isTurnstileEnabled(c.env)) {
+            const check = await verifyTurnstile(c.env, turnstileToken, c.req.header("CF-Connecting-IP") ?? null);
+            if (!check.ok) {
+                console.warn("Turnstile rejected a booking:", check.reason);
+                return Response.json(
+                    { success: false, error: "Verification failed. Please refresh and try again." },
+                    { status: 403 },
+                );
+            }
+        }
         const sourceName = resolveSourceName(source, c.env);
         const appointmentData = {
             ...appointmentFields,

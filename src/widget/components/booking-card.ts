@@ -9,6 +9,7 @@ import './error-display'; // Import the new error component
 import { parseISODuration } from '../utils/isoDuration';
 import { getBookableSlots } from '../utils/slots';
 import { detectSource } from '../utils/source';
+import { registerBookingTools } from '../utils/webmcp';
 
 export class BookingCard extends LitElement {
   @property({ type: String, attribute: 'api-url' }) apiUrl = '';
@@ -17,6 +18,10 @@ export class BookingCard extends LitElement {
   @property({ type: String }) icon = '';
   /** Optional marketing source, e.g. "Facebook". Falls back to ?source= / ?utm_source= on the page URL. */
   @property({ type: String }) source = '';
+  /** Cloudflare Turnstile site key. When set, bookings are bot-checked (the worker needs TURNSTILE_SECRET_KEY). */
+  @property({ type: String, attribute: 'turnstile-site-key' }) turnstileSiteKey = '';
+  /** Opt out of exposing the widget to in-browser AI agents through WebMCP (navigator.modelContext). */
+  @property({ type: Boolean, attribute: 'disable-webmcp' }) disableWebmcp = false;
 
   @state() business: any = null;
   @state() services: any[] = [];
@@ -97,7 +102,42 @@ export class BookingCard extends LitElement {
     super.connectedCallback();
     // Capture early so a campaign URL is remembered even if the visitor browses before booking.
     detectSource(this.source);
-    this.fetchAll();
+    this.loadPromise = this.fetchAll();
+    if (!this.disableWebmcp) this.unregisterWebMcp = registerBookingTools(this);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.unregisterWebMcp?.();
+    this.unregisterWebMcp = undefined;
+  }
+
+  private loadPromise: Promise<void> = Promise.resolve();
+  private unregisterWebMcp?: () => void;
+
+  /** Resolves once the first load (business, services, availability) has finished, successfully or not. */
+  whenReady(): Promise<void> {
+    return this.loadPromise;
+  }
+
+  /** Fetch staff availability for a range without touching the widget's visible state (used by WebMCP tools). */
+  async fetchAvailabilityData(start: Date, end: Date): Promise<any[]> {
+    const staffIds: string[] = Array.isArray(this.selectedService?.staffMemberIds) ? this.selectedService.staffMemberIds : [];
+    const timeZone = this.business?.bookingPageSettings?.businessTimeZone || 'UTC';
+    const res = await this.makeApiRequest(
+      `${this.apiUrl}/api/solutions/bookingBusinesses/${encodeURIComponent(this.bookingsId)}/staffAvailability`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          staffIds,
+          startDateTime: { dateTime: start.toISOString(), timeZone },
+          endDateTime: { dateTime: end.toISOString(), timeZone },
+        }),
+      },
+      'Agent availability fetch'
+    );
+    return (await res.json()).results || [];
   }
 
   private async makeApiRequest(url: string, options: RequestInit = {}, context: string): Promise<Response> {
@@ -514,6 +554,7 @@ export class BookingCard extends LitElement {
             .apiUrl=${this.apiUrl}
             .bookingsId=${this.bookingsId}
             .source=${detectSource(this.source)}
+            .turnstileSiteKey=${this.turnstileSiteKey}
             @booking-confirmed=${this.handleBookingConfirmed}
             @change-appointment=${this.handleChangeAppointment}>
           </booking-form>
