@@ -70,7 +70,7 @@ How it works: the widget runs Turnstile in "interaction-only" mode (usually invi
 
 ## AI agents (WebMCP)
 
-In browsers that support [WebMCP](https://github.com/webmachinelearning/webmcp) (`navigator.modelContext`), the widget offers these tools to the user's AI agent. Other browsers ignore it. Add `disable-webmcp` to `<booking-card>` to turn it off.
+In browsers that support [WebMCP](https://developer.chrome.com/docs/ai/webmcp) (Chrome's `document.modelContext`; the older `navigator.modelContext` shape is also handled), the widget offers these tools to the user's AI agent. Other browsers ignore it. Add `disable-webmcp` to `<booking-card>` to turn it off.
 
 | Tool | Does |
 | --- | --- |
