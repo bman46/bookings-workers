@@ -1,5 +1,7 @@
 // WebMCP support: lets an in-browser AI agent discover and use the booking widget through
-// `navigator.modelContext` (https://github.com/webmachinelearning/webmcp). Browsers without it are unaffected.
+// `document.modelContext` (Chrome's WebMCP imperative API: https://developer.chrome.com/docs/ai/webmcp/imperative-api).
+// The earlier `navigator.modelContext` shape is still used when `document.modelContext` is absent.
+// Browsers without either are unaffected.
 //
 // Safety model:
 //   * get_business_info, list_services and get_availability are read-only and use the same public worker
@@ -12,29 +14,39 @@ import type { BookingForm } from '../components/booking-form';
 import { parseISODuration } from './isoDuration';
 import { getBookableSlots, slotToDate } from './slots';
 
+/** What a tool produces. Converted to the shape the browser expects when the tool is registered. */
 interface ToolResult {
-  content: { type: 'text'; text: string }[];
+  text: string;
   isError?: boolean;
 }
 
-interface ModelContextTool {
+interface BookingTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  annotations?: { readOnlyHint?: boolean };
-  execute(input: any, agent?: unknown): Promise<ToolResult>;
+  annotations?: { readOnlyHint?: boolean; consequentialHint?: boolean };
+  execute(input: any): Promise<ToolResult>;
 }
 
 interface ModelContext {
-  registerTool(tool: ModelContextTool): unknown;
-  unregisterTool?(name: string): void;
+  registerTool(tool: unknown, options?: { signal?: AbortSignal }): unknown;
+  unregisterTool?(name: string): void; // only on the older navigator.modelContext shape
+}
+
+/** Chrome ships `document.modelContext`; older drafts used `navigator.modelContext`. */
+function findModelContext(): { ctx: ModelContext; chrome: boolean } | null {
+  const doc = typeof document !== 'undefined' ? (document as any).modelContext : undefined;
+  if (doc?.registerTool) return { ctx: doc, chrome: true };
+  const nav = typeof navigator !== 'undefined' ? (navigator as any).modelContext : undefined;
+  if (nav?.registerTool) return { ctx: nav, chrome: false };
+  return null;
 }
 
 const MAX_RANGE_DAYS = 14;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const ok = (data: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
-const fail = (message: string): ToolResult => ({ content: [{ type: 'text', text: message }], isError: true });
+const ok = (data: unknown): ToolResult => ({ text: JSON.stringify(data, null, 2) });
+const fail = (message: string): ToolResult => ({ text: message, isError: true });
 
 function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -48,13 +60,14 @@ function normalizeTime(input: string): string | null {
 }
 
 export function isWebMcpAvailable(): boolean {
-  return typeof navigator !== 'undefined' && !!(navigator as any).modelContext?.registerTool;
+  return findModelContext() !== null;
 }
 
 /** Register the tools for this card. Returns an unregister function. Safe to call when WebMCP is unsupported. */
 export function registerBookingTools(card: BookingCard): () => void {
-  if (!isWebMcpAvailable()) return () => {};
-  const ctx = (navigator as any).modelContext as ModelContext;
+  const found = findModelContext();
+  if (!found) return () => {};
+  const { ctx, chrome } = found;
 
   const slotDuration = () => parseISODuration(card.selectedService?.defaultDuration || 'PT15M').value;
   const timeZone = () => card.business?.bookingPageSettings?.businessTimeZone || '';
@@ -83,12 +96,12 @@ export function registerBookingTools(card: BookingCard): () => void {
     return out;
   }
 
-  const tools: ModelContextTool[] = [
+  const tools: BookingTool[] = [
     {
       name: 'get_business_info',
       description: 'Get the business name, time zone, opening hours and the service this widget books (name, description, duration, price).',
       inputSchema: { type: 'object', properties: {} },
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: true, consequentialHint: false },
       async execute() {
         await card.whenReady();
         const b = card.business;
@@ -114,7 +127,7 @@ export function registerBookingTools(card: BookingCard): () => void {
       name: 'list_services',
       description: 'List the services of this business. Only the one marked bookableHere can be booked through this widget.',
       inputSchema: { type: 'object', properties: {} },
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: true, consequentialHint: false },
       async execute() {
         await card.whenReady();
         return ok(
@@ -142,7 +155,7 @@ export function registerBookingTools(card: BookingCard): () => void {
           days: { type: 'integer', minimum: 1, maximum: MAX_RANGE_DAYS, description: 'How many days to check. Defaults to 7.' },
         },
       },
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: true, consequentialHint: false },
       async execute(input: { startDate?: string; days?: number }) {
         await card.whenReady();
         if (!card.selectedService) return fail('Booking information is not available right now.');
@@ -186,6 +199,7 @@ export function registerBookingTools(card: BookingCard): () => void {
         },
         required: ['date', 'time'],
       },
+      annotations: { readOnlyHint: false, consequentialHint: false }, // fills a form only; never books
       async execute(input: { date: string; time: string; name?: string; phone?: string; email?: string; notes?: string }) {
         await card.whenReady();
         if (!card.selectedService) return fail('Booking information is not available right now.');
@@ -225,15 +239,35 @@ export function registerBookingTools(card: BookingCard): () => void {
     },
   ];
 
+  // Chrome: execute() returns a plain string and signals failure by throwing. Older drafts: MCP-style content.
+  const adapt = (tool: BookingTool) => ({
+    ...tool,
+    async execute(input: any) {
+      const r = await tool.execute(input);
+      if (chrome) {
+        if (r.isError) throw new Error(r.text);
+        return r.text;
+      }
+      return { content: [{ type: 'text', text: r.text }], isError: r.isError };
+    },
+  });
+
+  // Chrome removes a tool when its AbortSignal fires.
+  const controller = new AbortController();
   const registered: string[] = [];
   for (const tool of tools) {
+    const warn = (e: unknown) => console.warn(`WebMCP: could not register ${tool.name}:`, e);
     try {
-      ctx.registerTool(tool);
+      // E.g. another <booking-card> on the page already registered this name: not fatal.
+      const result = chrome ? ctx.registerTool(adapt(tool), { signal: controller.signal }) : ctx.registerTool(adapt(tool));
+      Promise.resolve(result).catch(warn);
       registered.push(tool.name);
     } catch (e) {
-      // E.g. another <booking-card> on the page already registered this name. Not fatal.
-      console.warn(`WebMCP: could not register ${tool.name}:`, e);
+      warn(e);
     }
   }
-  return () => registered.forEach(name => { try { ctx.unregisterTool?.(name); } catch { /* ignore */ } });
+  return () => {
+    controller.abort();
+    if (!chrome) registered.forEach(name => { try { ctx.unregisterTool?.(name); } catch { /* ignore */ } });
+  };
 }
